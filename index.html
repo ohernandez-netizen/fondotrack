@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>FondoTrack · AVN Supervisiones</title>
+
+  <!-- ══════════════════════════════════════════════════════
+       PASO 1: REEMPLAZA ESTA CONFIGURACIÓN CON LA TUYA
+       Ve a console.firebase.google.com → tu proyecto →
+       Configuración → Tus apps → SDK de Firebase
+       ══════════════════════════════════════════════════════ -->
+  <script>
+    window.FIREBASE_CONFIG = {
+      apiKey:            "AIzaSyBWzUSmVBElBZSR03iY2nrMlzmq_t3iPtA",
+      authDomain:        "seguimiento-avn-jtpi.firebaseapp.com",
+      databaseURL:       "https://seguimiento-avn-jtpi-default-rtdb.firebaseio.com",
+      projectId:         "seguimiento-avn-jtpi",
+      storageBucket:     "seguimiento-avn-jtpi.firebasestorage.app",
+      messagingSenderId: "371666346418",
+      appId:             "1:371666346418:web:44adef4f4ae127f06ec4ab"
+    };
+  </script>
+
+  <!-- Firebase SDK -->
+  <script type="module">
+    import { initializeApp }               from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+    import { getDatabase, ref, get, set }  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+    const app = initializeApp(window.FIREBASE_CONFIG);
+    const db  = getDatabase(app);
+    window.__fbDb  = db;
+    window.__fbRef = ref;
+    window.__fbGet = get;
+    window.__fbSet = set;
+    window.__fbReady = true;
+    document.dispatchEvent(new Event("firebase-ready"));
+  </script>
+
+  <!-- React + Recharts + Babel -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'DM Sans', sans-serif; background: #eef4f0; }
+    #root { display: flex; min-height: 100vh; }
+    #loading-screen {
+      position: fixed; inset: 0; background: #eef4f0;
+      display: flex; align-items: center; justify-content: center;
+      flex-direction: column; gap: 14px; z-index: 9999;
+    }
+    .spin { width:36px;height:36px;border:3px solid rgba(45,106,79,0.2);
+      border-top:3px solid #2d6a4f;border-radius:50%;animation:spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #fb-error {
+      display:none; position:fixed; top:16px; left:50%; transform:translateX(-50%);
+      background:#fdecea; border:1px solid #c0392b44; color:#c0392b;
+      padding:12px 20px; border-radius:10px; font-size:13px; z-index:10000;
+      max-width:500px; text-align:center;
+    }
+  </style>
+</head>
+<body>
+  <div id="loading-screen">
+    <div class="spin"></div>
+    <div style="font-size:13px;color:#6b8f71;font-family:'DM Sans',sans-serif">Conectando con Firebase...</div>
+  </div>
+  <div id="fb-error"></div>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useCallback } = React;
+    const { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer,
+            BarChart, Bar, Cell, PieChart, Pie, Legend } = Recharts;
+
+    // Firebase helpers (set by module above)
+    let db, fbRef, fbGet, fbSet;
+    function initFb() {
+      db    = window.__fbDb;
+      fbRef = window.__fbRef;
+      fbGet = window.__fbGet;
+      fbSet = window.__fbSet;
+    }
+
+
+// ─── CONSTANTS ────────────────────────────────────────────────────────────────
+const STORAGE_KEY   = "fondotrack-promotores-v2";
+const ACTIVITY_KEY  = "fondotrack-activity-v1";
+const SHEET_URL_KEY = "fondotrack-sheeturl-v1";
+const CREDS_KEY     = "fondotrack-creds-v1";
+const ADMIN_USER    = "Diego H.";
+const DEFAULT_CREDS = {"Ketin E.":"ketin2025","Erik S.":"erik2025","Stephany R.":"stephany2025","Roger D.":"roger2025","Diego H.":"admin2025"};
+const USERS = ["Ketin E.", "Erik S.", "Stephany R.", "Roger D.", "Diego H."];
+
+const ESTADO_COLOR  = { "P":"#2d6a4f","P-R":"#2471a3","P-CP":"#d97706","OBS":"#e67e22","NP":"#c0392b","p":"#2d6a4f" };
+const ESTADO_LABEL  = { "P":"Procede","P-R":"Procede con Replanteo","P-CP":"Procede con Cond. Previa","OBS":"Observado","NP":"No Procede" };
+
+const INITIAL_PROMOTORES = [{"id":"20600210841","ruc":"20600210841","nombre":"CONSTRUCTORA MI VIVIENDA S.A.C.","proyectos":[{"nombre":"AVN LOS VALLES DE PICOTA II","modalidad":"AVN-S","region":"SAN MARTIN","provincia":"PICOTA","distrito":"PICOTA","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":42.4,"estado":"P","fechaSolicitud":"2024-12-17","fechaVisita":"2024-12-30","fechaRecepcion":"2025-01-04","fechaOpinion":"2025-01-06","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":61.5,"estado":"P","fechaSolicitud":"2025-03-18","fechaVisita":"2025-03-21","fechaRecepcion":"2025-03-26","fechaOpinion":"2025-03-26","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"3","avance":79.1,"estado":"P-CP","fechaSolicitud":"2025-06-06","fechaVisita":"2025-06-11","fechaRecepcion":"2025-06-16","fechaOpinion":"2025-06-16","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP por construcción en espejo y nulo avance de habilitación","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-09-04","fechaVisita":"2025-09-12","fechaRecepcion":"2025-09-12","fechaOpinion":"2025-09-15","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: PROCEDE","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20559758095","ruc":"20559758095","nombre":"CORPORACIÓN GF S.A.C.","proyectos":[{"nombre":"RESIDENCIAL AYACUCHO","modalidad":"AVN-C","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"GUADALUPE","asesor":"Vicky/Fiorela","responsable":"","empresaSupervisora":"ProUrbe","supervisiones":[{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2024-12-10","fechaVisita":"2025-01-06","fechaRecepcion":"2025-01-07","fechaOpinion":"2025-01-07","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"ProUrbe","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL ALEJANDRO ROMUALDO II","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"GUADALUPE","asesor":"Milton/Angelo","responsable":"Diego Hernandez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":46.8,"estado":"P","fechaSolicitud":"2025-12-11","fechaVisita":"2025-12-15","fechaRecepcion":"2025-12-17","fechaOpinion":"2025-12-19","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL LOS PRECURSORES","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"GUADALUPE","asesor":"Milton/Angelo","responsable":"Diego Hernandez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":51.4,"estado":"P","fechaSolicitud":"2025-12-17","fechaVisita":"2025-12-20","fechaRecepcion":"2025-12-22","fechaOpinion":"2025-12-22","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20603555946","ruc":"20603555946","nombre":"RUWAY EMPRESA PERU S.A.C.","proyectos":[{"nombre":"CONDOMINIO FAMILIAR PRADO","modalidad":"AVN-S","region":"PIURA","provincia":"PIURA","distrito":"LA UNION","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"EVT","supervisiones":[{"nro":"1","avance":83.7,"estado":"P","fechaSolicitud":"2025-01-09","fechaVisita":"2025-01-15","fechaRecepcion":"2025-01-16","fechaOpinion":"2025-01-16","diasTranscurridos":"","plazoEjecucion":"","comentarios":"","empresaSupervisora":"EVT","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":71.7,"estado":"P","fechaSolicitud":"2025-02-04","fechaVisita":"2025-02-08","fechaRecepcion":"2025-02-10","fechaOpinion":"2025-02-10","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"EVT","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-03-31","fechaVisita":"2025-04-02","fechaRecepcion":"2025-04-07","fechaOpinion":"2025-04-07","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"EVT","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"CONDOMINIO FAMILIAR SANTA ISABEL","modalidad":"AVN-S","region":"PIURA","provincia":"PIURA","distrito":"LA UNION","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"EVT","supervisiones":[{"nro":"1","avance":37.2,"estado":"P-CP","fechaSolicitud":"2025-07-24","fechaVisita":"2025-07-25","fechaRecepcion":"2025-08-04","fechaOpinion":"2025-08-05","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Se observa falta techado para colocar baranda en segundo nivel","empresaSupervisora":"EVT","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P-CP","fechaSolicitud":"2025-10-13","fechaVisita":"2025-10-15","fechaRecepcion":"2025-10-20","fechaOpinion":"2025-10-21","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: No hay grass, cambio de ubicacion de escalera, muro precario existente en estacionamiento.","empresaSupervisora":"EVT","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"CONDOMINIO FAMILIAR IPANAQUE","modalidad":"AVN-S","region":"PIURA","provincia":"PIURA","distrito":"LA UNION","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"EVT","supervisiones":[{"nro":"1","avance":59.6,"estado":"P-CP","fechaSolicitud":"2025-08-12","fechaVisita":"2025-08-13","fechaRecepcion":"2025-08-18","fechaOpinion":"2025-08-19","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Modificaciones no sustanciales y estar atrasado","empresaSupervisora":"EVT","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P-CP","fechaSolicitud":"2025-10-13","fechaVisita":"2025-10-15","fechaRecepcion":"2025-10-20","fechaOpinion":"2025-10-21","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: No hay grass, cambio de ubicacion de ventana, implemntación de alero.","empresaSupervisora":"EVT","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"CONDOMINIO FAMILIAR AYALA","modalidad":"AVN-S","region":"PIURA","provincia":"SECHURA","distrito":"BERNAL","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"EVT","supervisiones":[{"nro":"1","avance":42.2,"estado":"P-CP","fechaSolicitud":"2025-08-12","fechaVisita":"2025-08-13","fechaRecepcion":"2025-08-18","fechaOpinion":"2025-08-19","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Porcentaje de avance se encuentra por debajo de lo establecido en el cronograma valorizado","empresaSupervisora":"EVT","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-10-13","fechaVisita":"2025-10-15","fechaRecepcion":"2025-11-10","fechaOpinion":"2025-11-10","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"EVT","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20559722147","ruc":"20559722147","nombre":"OLIVA ZAMORA SERVICIOS GENERALES E.I.R.L.","proyectos":[{"nombre":"SAN PABLO B-40","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Vicky/Fiorela","responsable":"","empresaSupervisora":"Arquitecto Carpintero","supervisiones":[{"nro":"1","avance":37.7,"estado":"P","fechaSolicitud":"2024-12-16","fechaVisita":"2025-01-13","fechaRecepcion":"2025-01-16","fechaOpinion":"2025-01-17","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Se recomentó al promotor respetar las dimensiones del RNE","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"2","avance":72.8,"estado":"P","fechaSolicitud":"2025-02-07","fechaVisita":"2025-02-14","fechaRecepcion":"2025-02-21","fechaOpinion":"2025-02-21","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]}]},{"id":"20607590304","ruc":"20607590304","nombre":"ARIANT S.A.C.","proyectos":[{"nombre":"MULTIFAMILIAR CASTRO I","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"ProUrbe","supervisiones":[{"nro":"4","avance":70.0,"estado":"P","fechaSolicitud":"2025-01-20","fechaVisita":"2025-01-19","fechaRecepcion":"2025-01-21","fechaOpinion":"2025-01-21","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"ProUrbe","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"5","avance":84.8,"estado":"P","fechaSolicitud":"2025-03-13","fechaVisita":"2025-03-15","fechaRecepcion":"2025-03-19","fechaOpinion":"2025-03-20","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"ProUrbe","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"6","avance":100.0,"estado":"P","fechaSolicitud":"2025-04-16","fechaVisita":"2025-05-02","fechaRecepcion":"2025-05-07","fechaOpinion":"2025-05-07","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"ProUrbe","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P-CP","fechaSolicitud":"2025-06-30","fechaVisita":"2025-07-03","fechaRecepcion":"2025-07-09","fechaOpinion":"2025-07-09","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: falta colocar ventana, se movió las lavanderías, columna adicional no dibujada en planos","empresaSupervisora":"ProUrbe","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL LAS ROSAS","modalidad":"AVN-C","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"PACASMAYO","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"ProUrbe","supervisiones":[{"nro":"ACT-CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-03-13","fechaVisita":"2025-03-27","fechaRecepcion":"2025-03-28","fechaOpinion":"2025-03-31","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"ProUrbe","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]}]},{"id":"20607919632","ruc":"20607919632","nombre":"LA PONCIANA INVESTMENT S.A.C.","proyectos":[{"nombre":"LA FRAGATA I","modalidad":"AVN-S","region":"TUMBES","provincia":"TUMBES","distrito":"TUMBES","asesor":"Vicky","responsable":"","empresaSupervisora":"Arquitecto Carpintero","supervisiones":[{"nro":"1","avance":94.3,"estado":"P","fechaSolicitud":"2025-01-20","fechaVisita":null,"fechaRecepcion":"2025-01-20","fechaOpinion":"2025-01-21","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky","observaciones":"","imagenes":[]},{"nro":"1","avance":94.3,"estado":"P","fechaSolicitud":"2025-01-20","fechaVisita":null,"fechaRecepcion":"2025-01-20","fechaOpinion":"2025-01-21","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky","observaciones":"","imagenes":[]},{"nro":"1","avance":94.3,"estado":"P","fechaSolicitud":"2025-01-20","fechaVisita":null,"fechaRecepcion":"2025-01-20","fechaOpinion":"2025-01-21","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky","observaciones":"","imagenes":[]},{"nro":"1","avance":94.3,"estado":"P","fechaSolicitud":"2025-02-13","fechaVisita":null,"fechaRecepcion":"2025-02-13","fechaOpinion":"2025-02-14","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky","observaciones":"","imagenes":[]},{"nro":"1","avance":94.3,"estado":"P","fechaSolicitud":"2025-03-10","fechaVisita":null,"fechaRecepcion":"2025-03-10","fechaOpinion":"2025-03-10","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky","observaciones":"","imagenes":[]},{"nro":"1","avance":94.3,"estado":"P","fechaSolicitud":"2025-05-02","fechaVisita":"2025-04-29","fechaRecepcion":"2025-05-02","fechaOpinion":"2025-05-05","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"1","avance":94.3,"estado":"P","fechaSolicitud":"2025-06-05","fechaVisita":"2025-06-05","fechaRecepcion":"2025-06-09","fechaOpinion":"2025-06-09","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"1","avance":94.3,"estado":"P","fechaSolicitud":"2025-06-23","fechaVisita":"2025-06-23","fechaRecepcion":"2025-06-26","fechaOpinion":"2025-06-26","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"1","avance":83.3,"estado":"P","fechaSolicitud":"2025-06-23","fechaVisita":"2025-06-23","fechaRecepcion":"2025-06-26","fechaOpinion":"2025-06-26","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"1","avance":94.3,"estado":"P","fechaSolicitud":"2025-08-01","fechaVisita":"2025-08-01","fechaRecepcion":"2025-08-02","fechaOpinion":"2025-08-04","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"1","avance":94.3,"estado":"P","fechaSolicitud":"2025-08-01","fechaVisita":"2025-08-01","fechaRecepcion":"2025-08-02","fechaOpinion":"2025-08-04","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"1","avance":94.3,"estado":"P","fechaSolicitud":"2025-08-01","fechaVisita":"2025-08-01","fechaRecepcion":"2025-08-02","fechaOpinion":"2025-08-04","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"1","avance":94.3,"estado":"P-CP","fechaSolicitud":"2025-11-19","fechaVisita":"2025-11-14","fechaRecepcion":"2025-11-19","fechaOpinion":"2025-11-19","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: % ligeramente con diferencia entre acumulado y proyectado","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"1","avance":94.3,"estado":"P-CP","fechaSolicitud":"2025-12-15","fechaVisita":"2025-11-10","fechaRecepcion":"2025-12-15","fechaOpinion":"2025-12-15","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: % ligeramente con diferencia entre acumulado y proyectado","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"2","avance":94.3,"estado":"P","fechaSolicitud":"2025-07-24","fechaVisita":"2025-07-24","fechaRecepcion":"2025-07-30","fechaOpinion":"2025-07-30","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-05-08","fechaVisita":"2025-03-31","fechaRecepcion":"2025-05-08","fechaOpinion":"2025-05-08","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-05-08","fechaVisita":"2025-03-31","fechaRecepcion":"2025-05-08","fechaOpinion":"2025-05-08","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]},{"nombre":"125-10-10990-00","modalidad":"AVN-S","region":"TUMBES","provincia":"TUMBES","distrito":"TUMBES","asesor":"Vicky/Fiorela","responsable":"Israel Vilchez","empresaSupervisora":"Arquitecto Carpintero","supervisiones":[{"nro":"1","avance":94.3,"estado":"P-CP","fechaSolicitud":"2025-10-18","fechaVisita":"2025-10-18","fechaRecepcion":"2025-10-20","fechaOpinion":"2025-10-21","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Póliza CAR y % ligeramente con diferencia entre acumulado y proyectado","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"1","avance":94.3,"estado":"P-CP","fechaSolicitud":"2025-10-30","fechaVisita":"2025-10-31","fechaRecepcion":"2025-10-31","fechaOpinion":"2025-10-31","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: % ligeramente con diferencia entre acumulado y proyectado","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]},{"nombre":"125-10-11013-00","modalidad":"AVN-S","region":"TUMBES","provincia":"TUMBES","distrito":"TUMBES","asesor":"Vicky/Fiorela","responsable":"Israel Vilchez","empresaSupervisora":"Arquitecto Carpintero","supervisiones":[{"nro":"1","avance":94.3,"estado":"P-CP","fechaSolicitud":"2025-11-06","fechaVisita":"2025-10-30","fechaRecepcion":"2025-11-06","fechaOpinion":"2025-11-07","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: % ligeramente con diferencia entre acumulado y proyectado","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]}]},{"id":"20601200091","ruc":"20601200091","nombre":"L&M SEMINARIO GROUP S.A.C.","proyectos":[{"nombre":"MULTIFAMILIAR SAN CARLOS","modalidad":"AVN-C","region":"LAMBAYEQUE","provincia":"CHICLAYO","distrito":"ZAÑA","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-01-09","fechaVisita":null,"fechaRecepcion":"2025-01-24","fechaOpinion":"2025-01-24","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR SAN LUIS","modalidad":"AVN-S","region":"LAMBAYEQUE","provincia":"CHICLAYO","distrito":"ZAÑA","asesor":"Katty/Joanna","responsable":"Diego Hernandez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":65.4,"estado":"P","fechaSolicitud":"2025-12-02","fechaVisita":"2025-12-05","fechaRecepcion":"2025-12-10","fechaOpinion":"2025-12-10","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]}]},{"id":"20610113126","ruc":"20610113126","nombre":"ATALAYA CONSTRUCTORES GENERALES E.I.R.L.","proyectos":[{"nombre":"SAN PEDRO AC39","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Vicky/Fiorela","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":93.8,"estado":"P","fechaSolicitud":"2025-01-15","fechaVisita":"2025-01-21","fechaRecepcion":"2025-01-24","fechaOpinion":"2025-01-24","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]},{"nombre":"SAN PEDRO AM 28","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Vicky/Fiorela","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":74.3,"estado":"P","fechaSolicitud":"2025-02-25","fechaVisita":"2025-03-08","fechaRecepcion":"2025-03-11","fechaOpinion":"2025-03-12","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]}]},{"id":"20477563245","ruc":"20477563245","nombre":"METAL SOL INGENIEROS S.A.C.","proyectos":[{"nombre":"RESIDENCIAL FLORENCIA II","modalidad":"AVN-C","region":"LA LIBERTAD","provincia":"TRUJILLO","distrito":"FLORENCIA DE MORA","asesor":"Vicky/Fiorela","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"CIERRE L","avance":100.0,"estado":"P","fechaSolicitud":"2024-10-10","fechaVisita":"2025-01-28","fechaRecepcion":"2025-01-29","fechaOpinion":"2025-01-29","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL FLORENCIA I","modalidad":"AVN-C","region":"LA LIBERTAD","provincia":"TRUJILLO","distrito":"FLORENCIA DE MORA","asesor":"Vicky/Fiorela","responsable":"","empresaSupervisora":"ProUrbe","supervisiones":[{"nro":"CIERRE R","avance":100.0,"estado":"P","fechaSolicitud":"2024-10-10","fechaVisita":"2025-01-27","fechaRecepcion":"2025-01-30","fechaOpinion":"2025-01-30","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"ProUrbe","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]}]},{"id":"20553688214","ruc":"20553688214","nombre":"FINANCASA DEL PERU S.A.C.","proyectos":[{"nombre":"RESIDENCIAL MIRASOL II","modalidad":"AVN-S","region":"LIMA","provincia":"HUAURA","distrito":"HUALMAY","asesor":"Roxana/Claudia","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":69.3,"estado":"P","fechaSolicitud":"2025-02-03","fechaVisita":"2025-02-05","fechaRecepcion":"2025-02-11","fechaOpinion":"2025-02-13","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Roxana/Claudia","observaciones":"","imagenes":[]},{"nro":"2","avance":100.0,"estado":"P","fechaSolicitud":"2025-04-30","fechaVisita":"2025-05-10","fechaRecepcion":"2025-05-12","fechaOpinion":"2025-05-13","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Roxana/Jhosselin","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P-CP","fechaSolicitud":"2025-08-11","fechaVisita":"2025-08-15","fechaRecepcion":"2025-08-26","fechaOpinion":"2025-08-27","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Disposición de baño diferente a los planos","empresaSupervisora":"Vista del Sol","asesor":"Roxana/JahJireh","observaciones":"","imagenes":[]}]}]},{"id":"20607871249","ruc":"20607871249","nombre":"NOGALCUCHO INVERSIONES Y SERVICIOS S.A.C.","proyectos":[{"nombre":"LAS ORQUIDEAS DE VILLA JUDICIAL","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"TRUJILLO","distrito":"HUANCHACO","asesor":"Vicky/Fiorela","responsable":"","empresaSupervisora":"EVT","supervisiones":[{"nro":"1","avance":83.5,"estado":"P-CP","fechaSolicitud":"2025-02-03","fechaVisita":"2025-02-06","fechaRecepcion":"2025-02-11","fechaOpinion":"2025-02-11","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP por modificaciones no sustanciales","empresaSupervisora":"EVT","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"2","avance":97.4,"estado":"P-CP","fechaSolicitud":"2025-03-11","fechaVisita":"2025-03-12","fechaRecepcion":"2025-03-14","fechaOpinion":"2025-03-14","diasTranscurridos":"","plazoEjecucion":"","comentarios":"El promotor debe presentar la conformidad de obra","empresaSupervisora":"EVT","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"CIERRE - L","avance":100.0,"estado":"P","fechaSolicitud":"2025-06-06","fechaVisita":"2025-04-23","fechaRecepcion":"2025-06-10","fechaOpinion":"2025-06-10","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Está pendiente las independizaciones de 2 beneficiarios","empresaSupervisora":"EVT","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"CIERRE - L (ACT)","avance":100.0,"estado":"P","fechaSolicitud":"2025-07-10","fechaVisita":"2025-04-23","fechaRecepcion":"2025-07-11","fechaOpinion":"2025-07-14","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Procede","empresaSupervisora":"EVT","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"CIERRE - R","avance":100.0,"estado":"P","fechaSolicitud":"2025-04-22","fechaVisita":"2025-04-23","fechaRecepcion":"2025-04-25","fechaOpinion":"2025-04-25","diasTranscurridos":"","plazoEjecucion":"","comentarios":"","empresaSupervisora":"EVT","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL MONZON","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"ASCOPE","distrito":"SANTIAGO DE CAO","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":74.1,"estado":"P","fechaSolicitud":"2025-05-27","fechaVisita":"2025-05-31","fechaRecepcion":"2025-06-02","fechaOpinion":"2025-06-03","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-07-24","fechaVisita":"2025-09-19","fechaRecepcion":"2025-09-21","fechaOpinion":"2025-09-22","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: PROCEDE","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL SOL DE PACASMAYO","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"PACASMAYO","asesor":"Milton/Angelo","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":62.0,"estado":"P","fechaSolicitud":"2025-10-01","fechaVisita":"2025-10-09","fechaRecepcion":"2025-10-14","fechaOpinion":"2025-10-14","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-12-01","fechaVisita":"2025-12-04","fechaRecepcion":"2025-12-04","fechaOpinion":"2025-12-04","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20605037527","ruc":"20605037527","nombre":"PROMOTORA FARO DE ROMA S.A.C.","proyectos":[{"nombre":"VILLA COLORADA PARACAS","modalidad":"AVN-S","region":"ICA","provincia":"PISCO","distrito":"PARACAS","asesor":"MariaCe/Tanis","responsable":"","empresaSupervisora":"AID SOLUTIONS","supervisiones":[{"nro":"1","avance":90.0,"estado":"P","fechaSolicitud":"2025-02-06","fechaVisita":"2025-02-10","fechaRecepcion":"2025-02-17","fechaOpinion":"2025-02-18","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"AID SOLUTIONS","asesor":"MariaCe/Tanis","observaciones":"","imagenes":[]},{"nro":"2","avance":98.8,"estado":"P","fechaSolicitud":"2025-04-04","fechaVisita":"2025-04-07","fechaRecepcion":"2025-04-10","fechaOpinion":"2025-04-10","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"AID SOLUTIONS","asesor":"MariaCe/Tanis","observaciones":"","imagenes":[]}]}]},{"id":"20609621525","ruc":"20609621525","nombre":"INVERSIONES STEBAS E.I.R.L.","proyectos":[{"nombre":"SAN JUAN","modalidad":"AVN-S","region":"LIMA","provincia":"LIMA","distrito":"ATE","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"ProUrbe","supervisiones":[{"nro":"1","avance":96.1,"estado":"P","fechaSolicitud":"2025-02-13","fechaVisita":"2025-02-18","fechaRecepcion":"2025-02-19","fechaOpinion":"2025-02-19","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"ProUrbe","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-06-12","fechaVisita":"2025-06-18","fechaRecepcion":"2025-07-21","fechaOpinion":"2025-07-22","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Sin observaciones","empresaSupervisora":"ProUrbe","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"SAN PABLO","modalidad":"AVN-C","region":"LIMA","provincia":"LIMA","distrito":"ATE","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"ProUrbe","supervisiones":[{"nro":"CIERRE R","avance":100.0,"estado":"P","fechaSolicitud":"2025-02-05","fechaVisita":"2025-03-31","fechaRecepcion":"2025-04-01","fechaOpinion":"2025-04-01","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"ProUrbe","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL LOS SAUCES","modalidad":"AVN-S","region":"LIMA","provincia":"LIMA","distrito":"ATE","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":67.1,"estado":"P","fechaSolicitud":"2025-06-12","fechaVisita":"2025-06-14","fechaRecepcion":"2025-06-17","fechaOpinion":"2025-06-17","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":100.0,"estado":"P","fechaSolicitud":"2025-09-24","fechaVisita":"2025-10-04","fechaRecepcion":"2025-10-23","fechaOpinion":"2025-10-23","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL LOS TULIPANES","modalidad":"AVN-S","region":"LIMA","provincia":"LIMA","distrito":"ATE","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":77.3,"estado":"P-CP","fechaSolicitud":"2025-08-04","fechaVisita":"2025-08-06","fechaRecepcion":"2025-08-08","fechaOpinion":"2025-08-08","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Habilitar vano máx 2 semanas","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":100.0,"estado":"P","fechaSolicitud":"2025-09-24","fechaVisita":"2025-10-04","fechaRecepcion":"2025-10-17","fechaOpinion":"2025-10-17","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL LOS HUERTOS V","modalidad":"AVN-S","region":"LIMA","provincia":"LIMA","distrito":"PACHACAMAC","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":69.6,"estado":"P","fechaSolicitud":"2025-08-04","fechaVisita":"2025-08-06","fechaRecepcion":"2025-08-07","fechaOpinion":"2025-08-08","diasTranscurridos":"","plazoEjecucion":"","comentarios":"","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":100.0,"estado":"P-R","fechaSolicitud":"2025-09-24","fechaVisita":"2025-10-04","fechaRecepcion":"2025-10-20","fechaOpinion":"2025-10-20","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-R: Ejecutar el grass natural según planos aprobados","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20609171376","ruc":"20609171376","nombre":"CONSTRUCTURA ROMAAC S.A.C.","proyectos":[{"nombre":"MULTIFAMILIAR JULIA CRUZADO","modalidad":"AVN-C","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-01-27","fechaVisita":"2025-02-13","fechaRecepcion":"2025-03-17","fechaOpinion":"2025-03-17","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]}]},{"id":"20604832382","ruc":"20604832382","nombre":"LA PLANICIE DE VEGUETA S.A.C.","proyectos":[{"nombre":"FLORESTA VEGUETA ETAPA 2C","modalidad":"AVN-S","region":"LIMA","provincia":"HUAURA","distrito":"VEGUETA","asesor":"Roxana/Claudia","responsable":"","empresaSupervisora":"IMAX","supervisiones":[{"nro":"1","avance":40.5,"estado":"P-CP","fechaSolicitud":"2025-01-20","fechaVisita":"2025-03-04","fechaRecepcion":"2025-03-17","fechaOpinion":"2025-03-20","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP debido a retraso según cronograma de ambas fases","empresaSupervisora":"IMAX","asesor":"Roxana/Claudia","observaciones":"","imagenes":[]},{"nro":"2","avance":59.4,"estado":"P","fechaSolicitud":"2025-03-26","fechaVisita":"2025-04-11","fechaRecepcion":"2025-04-30","fechaOpinion":"2025-05-07","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P","empresaSupervisora":"IMAX","asesor":"Roxana/Jhosselin","observaciones":"","imagenes":[]},{"nro":"3","avance":67.7,"estado":"NP","fechaSolicitud":"2025-05-07","fechaVisita":"2025-05-12","fechaRecepcion":"2025-05-28","fechaOpinion":"2025-06-02","diasTranscurridos":"","plazoEjecucion":"120","comentarios":"NP por déficit de aporte del promotor","empresaSupervisora":"IMAX","asesor":"Roxana/Jhosselin","observaciones":"","imagenes":[]},{"nro":"4","avance":78.5,"estado":"NP","fechaSolicitud":"2025-06-05","fechaVisita":"2025-06-12","fechaRecepcion":"2025-06-17","fechaOpinion":"2025-06-18","diasTranscurridos":"","plazoEjecucion":"","comentarios":"NP por déficit de aporte del promotor y póliza CAR vencida","empresaSupervisora":"IMAX","asesor":"Roxana/Jhosselin","observaciones":"","imagenes":[]},{"nro":"5","avance":80.2,"estado":"OBS","fechaSolicitud":"2025-07-02","fechaVisita":"2025-07-10","fechaRecepcion":"2025-07-21","fechaOpinion":"2025-07-24","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: Póliza CAR vencida\nP-CP: Déficit de aporte S/ 75k, se descuenta de desembolso.","empresaSupervisora":"IMAX","asesor":"Roxana/JahJireh","observaciones":"","imagenes":[]},{"nro":"6","avance":82.7,"estado":"OBS","fechaSolicitud":"2025-08-04","fechaVisita":"2025-08-11","fechaRecepcion":"2025-08-25","fechaOpinion":"2025-08-28","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: Una VIS con 2 llaves termomagnéticas, no se aprobó reducción de garantías.","empresaSupervisora":"IMAX","asesor":"Roxana/JahJireh","observaciones":"","imagenes":[]},{"nro":"7","avance":83.2,"estado":"NP","fechaSolicitud":"2025-09-05","fechaVisita":"2025-09-12","fechaRecepcion":"2025-10-02","fechaOpinion":"2025-10-03","diasTranscurridos":"","plazoEjecucion":"","comentarios":"NP: Déficit de aporte, póliza CAR vencida, Habilitación urbana caducada.","empresaSupervisora":"IMAX","asesor":"Roxana/JahJireh","observaciones":"","imagenes":[]},{"nro":"8","avance":83.7,"estado":"OBS","fechaSolicitud":"2025-10-06","fechaVisita":"2025-10-20","fechaRecepcion":"2025-11-03","fechaOpinion":"2025-11-03","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: Déficit de aporte, Avance de HU e Integral menor al cronograma","empresaSupervisora":"IMAX","asesor":"Roxana/JahJireh","observaciones":"","imagenes":[]},{"nro":"9","avance":83.7,"estado":"OBS","fechaSolicitud":"2025-11-05","fechaVisita":"2025-11-12","fechaRecepcion":"2025-12-03","fechaOpinion":"2025-12-03","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: Déficit de aporte, Avance de HU e Integral menor al cronograma. NO HUBO AVANCE EN EL INFORME DE SUPERVISION","empresaSupervisora":"IMAX","asesor":"Roxana/JahJireh","observaciones":"","imagenes":[]},{"nro":"10","avance":83.7,"estado":"OBS","fechaSolicitud":"2025-12-02","fechaVisita":"2025-12-11","fechaRecepcion":"2025-12-23","fechaOpinion":"2025-12-23","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: Déficit de aporte, Avance de HU e Integral menor al cronograma. NO HUBO AVANCE EN EL INFORME DE SUPERVISION","empresaSupervisora":"IMAX","asesor":"Vanessa/Giovanny","observaciones":"","imagenes":[]},{"nro":"C-1","avance":100.0,"estado":"P","fechaSolicitud":"2025-07-31","fechaVisita":"2025-07-31","fechaRecepcion":"2025-09-16","fechaOpinion":"2025-09-19","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: PROCEDE","empresaSupervisora":"IMAX","asesor":"Roxana/JahJireh","observaciones":"","imagenes":[]},{"nro":"C-2","avance":100.0,"estado":"P","fechaSolicitud":"2025-10-06","fechaVisita":"2025-10-20","fechaRecepcion":"2025-11-03","fechaOpinion":"2025-11-04","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: PROCEDE","empresaSupervisora":"IMAX","asesor":"Roxana/JahJireh","observaciones":"","imagenes":[]}]}]},{"id":"20610774858","ruc":"20610774858","nombre":"CONSTRUCTORA YESENIA S.A.C.","proyectos":[{"nombre":"CARMELO CY-55","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"VIRU","distrito":"VIRU","asesor":"Vicky/Fiorela","responsable":"","empresaSupervisora":"ProUrbe","supervisiones":[{"nro":"1","avance":45.6,"estado":"P","fechaSolicitud":"2025-03-12","fechaVisita":"2025-03-17","fechaRecepcion":"2025-03-20","fechaOpinion":"2025-03-20","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"ProUrbe","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"2","avance":null,"estado":"P","fechaSolicitud":"2025-04-22","fechaVisita":"2025-04-25","fechaRecepcion":"2025-04-29","fechaOpinion":"2025-04-30","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P","empresaSupervisora":"ProUrbe","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]},{"nombre":"PACASMAYO CY-60","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"PACASMAYO","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":72.1,"estado":"P-CP","fechaSolicitud":"2025-08-04","fechaVisita":"2025-08-08","fechaRecepcion":"2025-08-12","fechaOpinion":"2025-08-13","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Plano y fotos muestran que baño de 3 VIS (102, 202 y 301) no cuentan con ventilación natural. Promotor deberá sustentar.","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL IRMA","modalidad":"AVN-S","region":"SAN MARTIN","provincia":"RIOJA","distrito":"PARDO MIGUEL","asesor":"Milton/Angelo","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":40.7,"estado":"P-CP","fechaSolicitud":"2025-11-26","fechaVisita":"2025-12-06","fechaRecepcion":"2025-12-12","fechaOpinion":"2025-12-12","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Regularizar la Póliza CAR","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20602910572","ruc":"20602910572","nombre":"CONSTRUCTORA E INMOBILIARIA MANCINI","proyectos":[{"nombre":"QUINTA VISO DE MARQUÉS","modalidad":"AVN-C","region":"SAN MARTIN","provincia":"BELLAVISTA","distrito":"SAN RAFAEL","asesor":"Vicky/Fiorela","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"CIERRE - ACT","avance":100.0,"estado":"P","fechaSolicitud":"2025-11-05","fechaVisita":"2025-11-10","fechaRecepcion":"2025-11-10","fechaOpinion":"2025-11-10","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"CIERRE L","avance":100.0,"estado":"P","fechaSolicitud":"2025-03-17","fechaVisita":"2025-03-21","fechaRecepcion":"2025-03-24","fechaOpinion":"2025-03-24","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"CIERRE L","avance":100.0,"estado":"P","fechaSolicitud":"2025-06-13","fechaVisita":"2025-03-24","fechaRecepcion":"2025-06-19","fechaOpinion":"2025-06-23","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"CIERRE R","avance":100.0,"estado":"P","fechaSolicitud":"2025-03-17","fechaVisita":"2025-03-21","fechaRecepcion":"2025-03-24","fechaOpinion":"2025-03-24","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]}]},{"id":"20607745782","ruc":"20607745782","nombre":"INMOBILIARIA VASQUEZ CABANILLAS E.I.R.L.","proyectos":[{"nombre":"MULTIFAMILIAR NOMBERTO","modalidad":"AVN-C","region":"LA LIBERTAD","provincia":"CHEPÉN","distrito":"PACANGA","asesor":"Vicky/Fiorela","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"CIERRE","avance":100.0,"estado":"P-CP","fechaSolicitud":"2025-03-11","fechaVisita":"2025-03-14","fechaRecepcion":"2025-03-24","fechaOpinion":"2025-03-24","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR CLAUDIO","modalidad":"AVN-C","region":"LA LIBERTAD","provincia":"CHEPÉN","distrito":"PACANGA","asesor":"Vicky/Fiorela","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-04-25","fechaVisita":"2025-04-30","fechaRecepcion":"2025-05-05","fechaOpinion":"2025-05-06","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR JORGE ANTONIO","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"CHEPEN","distrito":"PACANGA","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":50.2,"estado":"P-CP","fechaSolicitud":"2025-07-17","fechaVisita":"2025-07-21","fechaRecepcion":"2025-07-24","fechaOpinion":"2025-07-25","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Retiraron 2 columnetas, promotor deberá sustentar que es viable estructuralmente. Además deberá indicar dónde se ubica la cisterna.","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":70.5,"estado":"P-CP","fechaSolicitud":"2025-09-10","fechaVisita":"2025-09-30","fechaRecepcion":"2025-10-03","fechaOpinion":"2025-10-06","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Por déficit de aporte, se aproboó excepcionalmente","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR ROCIO","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"CHEPEN","distrito":"PACANGA","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":45.4,"estado":"P-CP","fechaSolicitud":"2025-07-17","fechaVisita":"2025-07-21","fechaRecepcion":"2025-07-24","fechaOpinion":"2025-07-25","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Se observa estructura adicional, promotor deberá presentar plano replanteado. Además deberá indicar dónde se ubica la cisterna.","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":76.0,"estado":"P-CP","fechaSolicitud":"2025-09-10","fechaVisita":"2025-09-30","fechaRecepcion":"2025-10-03","fechaOpinion":"2025-10-06","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Por déficit de aporte, se aproboó excepcionalmente","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR REVILLA","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"CHEPEN","distrito":"PACANGA","asesor":"Milton/Angelo","responsable":"Diego Hernandez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":35.8,"estado":"P","fechaSolicitud":"2025-10-07","fechaVisita":"2025-10-14","fechaRecepcion":"2025-10-15","fechaOpinion":"2025-10-16","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR SUÁREZ","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"CHEPEN","distrito":"PACANGA","asesor":"Milton/Angelo","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":43.1,"estado":"P","fechaSolicitud":"2025-10-28","fechaVisita":null,"fechaRecepcion":"2025-11-06","fechaOpinion":"2025-11-06","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":79.6,"estado":"P-R","fechaSolicitud":"2025-12-10","fechaVisita":"2025-12-15","fechaRecepcion":"2025-12-16","fechaOpinion":"2025-12-16","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-R: Orden y limpieza","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20438936450","ruc":"20438936450","nombre":"K-L-M CONTRATISTAS GENERALES S.A.C.","proyectos":[{"nombre":"MULTIFAMILIAR PAREDES","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"PACASMAYO","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":100.0,"estado":"NP","fechaSolicitud":"2025-03-25","fechaVisita":"2025-03-27","fechaRecepcion":"2025-03-31","fechaOpinion":"2025-03-31","diasTranscurridos":"","plazoEjecucion":"","comentarios":"","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-05-06","fechaVisita":"2025-05-07","fechaRecepcion":"2025-05-07","fechaOpinion":"2025-05-08","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR RODRIGUEZ","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"PACASMAYO","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":100.0,"estado":"P","fechaSolicitud":"2025-04-24","fechaVisita":"2025-04-26","fechaRecepcion":"2025-04-28","fechaOpinion":"2025-04-28","diasTranscurridos":"","plazoEjecucion":"","comentarios":"","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-06-10","fechaVisita":"2025-06-11","fechaRecepcion":"2025-06-13","fechaOpinion":"2025-06-13","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR MALCA","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"PACASMAYO","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":100.0,"estado":"P","fechaSolicitud":"2025-06-30","fechaVisita":"2025-07-04","fechaRecepcion":"2025-07-07","fechaOpinion":"2025-07-08","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Procede","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-08-25","fechaVisita":"2025-07-04","fechaRecepcion":"2025-08-27","fechaOpinion":"2025-08-28","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: PROCEDE","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR RUIZ","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"PACASMAYO","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":100.0,"estado":"P","fechaSolicitud":"2025-08-11","fechaVisita":"2025-08-12","fechaRecepcion":"2025-08-13","fechaOpinion":"2025-08-14","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Procede","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-09-05","fechaVisita":"2025-08-12","fechaRecepcion":"2025-09-29","fechaOpinion":"2025-09-30","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR  HUARIPATA","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"PACASMAYO","asesor":"Katty/Joanna","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":79.3,"estado":"P","fechaSolicitud":"2025-10-06","fechaVisita":"2025-10-09","fechaRecepcion":"2025-10-14","fechaOpinion":"2025-10-14","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: EJECUTAR VANO DE SS.HH.","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"2","avance":100.0,"estado":"P","fechaSolicitud":"2025-11-20","fechaVisita":"2025-11-25","fechaRecepcion":"2025-11-27","fechaOpinion":"2025-11-28","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR RAMIREZ","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"TRUJILLO","distrito":"SALAVERRY","asesor":"Katty/Joanna","responsable":"Erik Sarmiento","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":83.6,"estado":"P-R","fechaSolicitud":"2025-10-01","fechaVisita":"2025-10-09","fechaRecepcion":"2025-10-13","fechaOpinion":"2025-10-14","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-R: Modificaciones no sustanciales","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"2","avance":100.0,"estado":"P-R","fechaSolicitud":"2025-11-21","fechaVisita":"2025-11-25","fechaRecepcion":"2025-11-27","fechaOpinion":"2025-11-28","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-R: Cambio es disposición de escalera","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR CORONADO","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"GUADALUPE","asesor":"Katty/Joanna","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":100.0,"estado":"P","fechaSolicitud":"2025-11-11","fechaVisita":"2025-11-14","fechaRecepcion":"2025-11-18","fechaOpinion":"2025-11-18","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-12-04","fechaVisita":"2025-12-09","fechaRecepcion":"2025-12-10","fechaOpinion":"2025-12-10","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR GARCIA","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"PACASMAYO","asesor":"Katty/Joanna","responsable":"Erik Sarmiento","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":100.0,"estado":"P","fechaSolicitud":"2025-11-21","fechaVisita":"2025-11-25","fechaRecepcion":"2025-11-27","fechaOpinion":"2025-11-28","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR RAMOS","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN JOSE","asesor":"Katty/Joanna","responsable":"Paola Ale","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":100.0,"estado":"P-R","fechaSolicitud":"2025-12-11","fechaVisita":"2025-12-16","fechaRecepcion":"2025-12-17","fechaOpinion":"2025-12-17","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-R: Cambio de posición de tanque elevado","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]}]},{"id":"10005130391","ruc":"10005130391","nombre":"JOSE GERARDO PINEDA GARCIA","proyectos":[{"nombre":"QUINTA PALMERA (ETAPA III)","modalidad":"AVN-S","region":"TUMBES","provincia":"ZARUMILLA","distrito":"AGUAS VERDES","asesor":"Roxana/Jhosselin","responsable":"","empresaSupervisora":"Arquitecto Carpintero","supervisiones":[{"nro":"3","avance":68.0,"estado":"P","fechaSolicitud":"2025-03-24","fechaVisita":"2025-03-26","fechaRecepcion":"2025-04-04","fechaOpinion":"2025-04-04","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Arquitecto Carpintero","asesor":"Roxana/Jhosselin","observaciones":"","imagenes":[]},{"nro":"4","avance":71.5,"estado":"P","fechaSolicitud":"2025-06-09","fechaVisita":"2025-06-13","fechaRecepcion":"2025-06-23","fechaOpinion":"2025-06-24","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Para el próximo informe, el promotor debe presentar el cronograma valorizado actualizado","empresaSupervisora":"Arquitecto Carpintero","asesor":"Roxana/JahJireh","observaciones":"","imagenes":[]}]},{"nombre":"QUINTA PALMERA (ETAPA IV)","modalidad":"AVN-S","region":"TUMBES","provincia":"ZARUMILLA","distrito":"AGUAS VERDES","asesor":"Roxana/JahJireh","responsable":"","empresaSupervisora":"Arquitecto Carpintero","supervisiones":[{"nro":"5","avance":68.1,"estado":"P","fechaSolicitud":"2025-06-09","fechaVisita":"2025-06-13","fechaRecepcion":"2025-06-23","fechaOpinion":"2025-06-24","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Para el próximo informe, el promotor debe presentar el cronograma valorizado actualizado","empresaSupervisora":"Arquitecto Carpintero","asesor":"Roxana/JahJireh","observaciones":"","imagenes":[]}]},{"nombre":"QUINTA PALMERA","modalidad":"AVN-S","region":"TUMBES","provincia":"ZARUMILLA","distrito":"AGUAS VERDES","asesor":"Roxana/JahJireh","responsable":"Erik Sarmiento","empresaSupervisora":"Arquitecto Carpintero","supervisiones":[{"nro":"6","avance":67.2,"estado":"P-CP","fechaSolicitud":"2025-09-23","fechaVisita":"2025-10-09","fechaRecepcion":"2025-10-14","fechaOpinion":"2025-10-17","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: No se terminan las etapas I y II, avance mucho menor al cronograma","empresaSupervisora":"Arquitecto Carpintero","asesor":"Roxana/JahJireh","observaciones":"","imagenes":[]}]}]},{"id":"20607534102","ruc":"20607534102","nombre":"SIMBILÁ VERDE S.A.C.","proyectos":[{"nombre":"H.U. RESIDENCIAL SIMBILÁ VERDE - I ETAPA - SECTOR LOS ALGARROBOS","modalidad":"AVN-S","region":"PIURA","provincia":"CATACAOS","distrito":"SIMBILÁ","asesor":"Roxana/Claudia","responsable":"","empresaSupervisora":"MASHA","supervisiones":[{"nro":"2","avance":65.1,"estado":"P","fechaSolicitud":"2025-03-07","fechaVisita":"2025-03-17","fechaRecepcion":"2025-04-08","fechaOpinion":"2025-04-08","diasTranscurridos":"","plazoEjecucion":"","comentarios":"","empresaSupervisora":"MASHA","asesor":"Roxana/Claudia","observaciones":"","imagenes":[]},{"nro":"3","avance":99.7,"estado":"OBS","fechaSolicitud":"2025-07-15","fechaVisita":"2025-07-23","fechaRecepcion":"2025-08-14","fechaOpinion":"2025-08-18","diasTranscurridos":"","plazoEjecucion":"","comentarios":"ETAPA I PROCEDE, ETAPA II OBS Y ETAPA III OBS","empresaSupervisora":"MASHA","asesor":"Roxana/JahJireh","observaciones":"","imagenes":[]},{"nro":"4","avance":82.8,"estado":"NP","fechaSolicitud":"2025-09-19","fechaVisita":"2025-09-19","fechaRecepcion":"2025-09-29","fechaOpinion":"2025-10-02","diasTranscurridos":"","plazoEjecucion":"","comentarios":"NP: Déficit de aporte y falta de documentación","empresaSupervisora":"MASHA","asesor":"Roxana/JahJireh","observaciones":"","imagenes":[]},{"nro":"5","avance":96.3,"estado":"P-CP","fechaSolicitud":"2025-11-19","fechaVisita":"2025-11-26","fechaRecepcion":"2025-12-10","fechaOpinion":"2025-12-12","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Avance menor al cronograma valorizado, fondo no utilizado, la Poliza Car no cubre todo el proyecto","empresaSupervisora":"MASHA","asesor":"Patricia/Giovanny","observaciones":"","imagenes":[]}]}]},{"id":"20604401314","ruc":"20604401314","nombre":"MI JATITO SELVA E.I.R.L.","proyectos":[{"nombre":"QUINTA SANTO TORIBIO","modalidad":"AVN-S","region":"SAN MARTIN","provincia":"RIOJA","distrito":"RIOJA","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":70.7,"estado":"P","fechaSolicitud":"2025-04-16","fechaVisita":null,"fechaRecepcion":"2025-04-19","fechaOpinion":"2025-04-21","diasTranscurridos":"","plazoEjecucion":"","comentarios":"","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20605324747","ruc":"20605324747","nombre":"CONSTRUCTORA E INMOBILIARIA FIGUEROA E.I.R.L.","proyectos":[{"nombre":"HUANCHACO FIG 03","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"TRUJILLO","distrito":"HUANCHACO","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":72.1,"estado":"P","fechaSolicitud":"2025-04-15","fechaVisita":"2025-04-21","fechaRecepcion":"2025-04-23","fechaOpinion":"2025-04-23","diasTranscurridos":"","plazoEjecucion":"","comentarios":"","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"PAIJAN FIG 48","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"ASCOPE","distrito":"PAIJAN","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"ARME","supervisiones":[{"nro":"1","avance":75.4,"estado":"P-CP","fechaSolicitud":"2025-05-30","fechaVisita":"2025-06-04","fechaRecepcion":"2025-06-06","fechaOpinion":"2025-06-06","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP por cangrejera en las losas aligeradas","empresaSupervisora":"ARME","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-07-18","fechaVisita":"2025-10-14","fechaRecepcion":"2025-10-16","fechaOpinion":"2025-10-16","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20603754132","ruc":"20603754132","nombre":"VILLA ASCOPE S.A.C.","proyectos":[{"nombre":"AVN VILLA ASCOPE","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"ASCOPE","distrito":"ASCOPE","asesor":"Roxana/Jhosselin","responsable":"","empresaSupervisora":"MASHA","supervisiones":[{"nro":"3","avance":49.8,"estado":"NP","fechaSolicitud":"2025-03-31","fechaVisita":"2025-04-14","fechaRecepcion":"2025-04-16","fechaOpinion":"2025-04-23","diasTranscurridos":"","plazoEjecucion":"","comentarios":"NP por poco avance desde ultimo informe, monto desembolsado no utilizado, cronograma vencido y propuesta de actualizacion no se cumplirá","empresaSupervisora":"MASHA","asesor":"Roxana/Jhosselin","observaciones":"","imagenes":[]}]}]},{"id":"20549175032","ruc":"20549175032","nombre":"DESARROLLO INMOBILIARIO CONSTRUCTOR S.A.C.","proyectos":[{"nombre":"MULTIFAMILIAR SANTA MARIA I","modalidad":"AVN-C","region":"LIMA","provincia":"LIMA","distrito":"CARABAYLLO","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"ProUrbe","supervisiones":[{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-04-07","fechaVisita":"2025-04-24","fechaRecepcion":"2025-04-29","fechaOpinion":"2025-04-30","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P","empresaSupervisora":"ProUrbe","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]}]},{"id":"20515424360","ruc":"20515424360","nombre":"CAMARGOS CONTRATISTAS GENERALES S.A.C.","proyectos":[{"nombre":"AVN RESIDENCIAL LOS PINOS","modalidad":"AVN-C","region":"LIMA","provincia":"LIMA","distrito":"ATE","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"EVT","supervisiones":[{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-04-28","fechaVisita":"2025-04-29","fechaRecepcion":"2025-04-30","fechaOpinion":"2025-05-02","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P","empresaSupervisora":"EVT","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20603823690","ruc":"20603823690","nombre":"HOGARIAN S.A.C.","proyectos":[{"nombre":"RESIDENCIAL JEQUETEPEQUE 2","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"JEQUETEPEQUE","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"ProUrbe","supervisiones":[{"nro":"2","avance":100.0,"estado":"P","fechaSolicitud":"2025-03-13","fechaVisita":"2025-03-15","fechaRecepcion":"2025-05-02","fechaOpinion":"2025-05-02","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P","empresaSupervisora":"ProUrbe","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P-CP","fechaSolicitud":"2025-07-08","fechaVisita":"2025-07-08","fechaRecepcion":"2025-07-11","fechaOpinion":"2025-07-17","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Se observo bordes de peldaños de escalera son continuidad.","empresaSupervisora":"ProUrbe","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL LAS MARAVILLAS I","modalidad":"AVN-C","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-04-25","fechaVisita":"2025-04-29","fechaRecepcion":"2025-05-02","fechaOpinion":"2025-05-05","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL FELICE 1","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":42.5,"estado":"P-CP","fechaSolicitud":"2025-06-17","fechaVisita":"2025-06-21","fechaRecepcion":"2025-07-14","fechaOpinion":"2025-07-14","diasTranscurridos":"","plazoEjecucion":"","comentarios":"El promotor indica que solo ejecutará 10/12 vis","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"2","avance":78.4,"estado":"P-CP","fechaSolicitud":"2025-08-04","fechaVisita":"2025-08-12","fechaRecepcion":"2025-08-20","fechaOpinion":"2025-08-22","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP:  Ejecutar vano de ss.hh del dep 104","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL TEJADA","modalidad":"AVN-C","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"PACASMAYO","asesor":"Katty/Joanna","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-09-23","fechaVisita":"2025-10-03","fechaRecepcion":"2025-10-03","fechaOpinion":"2025-10-03","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]}]},{"id":"20600357655","ruc":"20600357655","nombre":"CONSTRUCTORA E INMOBILIARIA LUNA VICTORIA E.I.R.L.","proyectos":[{"nombre":"SAN PEDRO CS 27","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"TRUJILLO","distrito":"HUANCHACO","asesor":"Vicky/Fiorela","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":58.0,"estado":"P","fechaSolicitud":"2025-04-11","fechaVisita":"2025-05-05","fechaRecepcion":"2025-05-06","fechaOpinion":"2025-05-06","diasTranscurridos":"","plazoEjecucion":"","comentarios":"","empresaSupervisora":"Vista del Sol","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]},{"nombre":"SAN PEDRO CS 31","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Milton/Angelo","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":70.2,"estado":"OBS","fechaSolicitud":"2025-11-26","fechaVisita":"2025-12-01","fechaRecepcion":"2025-12-03","fechaOpinion":"2025-12-04","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: Pendiente Póliza CAR vigente\nLEV: Presentó Póliza CAR VIGENTE","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"SAN PEDRO CS 32","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"PACASMAYO","asesor":"Milton/Angelo","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":73.6,"estado":"P-CP","fechaSolicitud":"2025-12-02","fechaVisita":"2025-12-10","fechaRecepcion":"2025-12-11","fechaOpinion":"2025-12-12","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Regularizar Póliza CAR","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20603355611","ruc":"20603355611","nombre":"SERVICIOS GENERALES FABA E.I.R.L.","proyectos":[{"nombre":"TORRE F-1","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"HPV","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":98.2,"estado":"NP","fechaSolicitud":"2025-04-29","fechaVisita":"2025-05-05","fechaRecepcion":"2025-05-06","fechaOpinion":"2025-05-06","diasTranscurridos":"","plazoEjecucion":"","comentarios":"No Procede, ya que el proyecto no está al 100%, falta el tanque elevado.\nAsimismo, hay modificaciones no sustanciales.","empresaSupervisora":"Vista del Sol","asesor":"HPV","observaciones":"","imagenes":[]},{"nro":"1","avance":100.0,"estado":"P","fechaSolicitud":"2025-09-05","fechaVisita":"2025-05-05","fechaRecepcion":"2025-09-08","fechaOpinion":"2025-09-09","diasTranscurridos":"","plazoEjecucion":"","comentarios":"PROCEDE","empresaSupervisora":"Vista del Sol","asesor":"Vanessa","observaciones":"","imagenes":[]}]}]},{"id":"20477723544","ruc":"20477723544","nombre":"GRUPO YANASARA S.A.C.","proyectos":[{"nombre":"MULTIFAMILIAR I'-15","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"EVT","supervisiones":[{"nro":"1","avance":41.1,"estado":"P-CP","fechaSolicitud":"2025-05-08","fechaVisita":"2025-05-12","fechaRecepcion":"2025-05-15","fechaOpinion":"2025-05-16","diasTranscurridos":"","plazoEjecucion":"","comentarios":"El promotor debe presentar su cronograma valorizado corregido para la siguiente valorización","empresaSupervisora":"EVT","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":88.4,"estado":"P-CP","fechaSolicitud":"2025-06-25","fechaVisita":"2025-07-08","fechaRecepcion":"2025-07-10","fechaOpinion":"2025-07-11","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Indicar si columneta o columna lo que ejecutaron, para corroborar concordancia con el plano","empresaSupervisora":"EVT","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR B-1","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"PACASMAYO","asesor":"Milton/Angelo","responsable":"Paola Ale","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":57.7,"estado":"P","fechaSolicitud":"2025-09-16","fechaVisita":"2025-09-22","fechaRecepcion":"2025-09-25","fechaOpinion":"2025-09-26","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: PROCEDE","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":81.2,"estado":"P","fechaSolicitud":"2025-10-22","fechaVisita":"2025-10-23","fechaRecepcion":"2025-10-24","fechaOpinion":"2025-10-24","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20516430461","ruc":"20516430461","nombre":"FAMINMA CONTRATISTAS GENERALES S.A.C.","proyectos":[{"nombre":"RESIDENCIAL LOS ROSALES","modalidad":"AVN-S","region":"LIMA","provincia":"CALLAO","distrito":"CALLAO","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":100.0,"estado":"P","fechaSolicitud":"2025-05-09","fechaVisita":"2025-05-15","fechaRecepcion":"2025-05-19","fechaOpinion":"2025-05-19","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-10-16","fechaVisita":"2025-10-25","fechaRecepcion":"2025-11-04","fechaOpinion":"2025-11-06","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20560192356","ruc":"20560192356","nombre":"ROMMEL INGENIERIA Y CONSTRUCCION E.I.R.L.","proyectos":[{"nombre":"MULTIFAMILIAR ESDRAS","modalidad":"AVN-S","region":"PIURA","provincia":"MORROPON","distrito":"CHULUCANAS","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"ARME","supervisiones":[{"nro":"1","avance":82.7,"estado":"P","fechaSolicitud":"2025-05-14","fechaVisita":"2025-05-16","fechaRecepcion":"2025-05-21","fechaOpinion":"2025-05-21","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"ARME","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20482747656","ruc":"20482747656","nombre":"ASIRIS PERÚ S.A.C.","proyectos":[{"nombre":"MULTIFAMILIAR MZ 4 LT 11","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"CHEPÉN","distrito":"PACANGA","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"ProUrbe","supervisiones":[{"nro":"2","avance":68.2,"estado":"P-CP","fechaSolicitud":"2025-05-06","fechaVisita":"2025-05-15","fechaRecepcion":"2025-05-20","fechaOpinion":"2025-05-22","diasTranscurridos":"","plazoEjecucion":"","comentarios":"El promotor debe presentar un avance de la demolición de la estructura existente o en el retiro en su totalidad para la siguiente visita.","empresaSupervisora":"ProUrbe","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-12-01","fechaVisita":"2025-12-12","fechaRecepcion":"2025-12-29","fechaOpinion":"2025-12-30","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"ProUrbe","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR MZ 2 LT 15","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"CHEPÉN","distrito":"PACANGA","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"ProUrbe","supervisiones":[{"nro":"2","avance":68.2,"estado":"P","fechaSolicitud":"2025-05-06","fechaVisita":"2025-05-15","fechaRecepcion":"2025-05-20","fechaOpinion":"2025-05-22","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"ProUrbe","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-12-01","fechaVisita":"2025-12-12","fechaRecepcion":"2025-12-29","fechaOpinion":"2025-12-29","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"ProUrbe","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR MZ 2 LOTE 11","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"CHEPEN","distrito":"PACANGA","asesor":"Katty/Joanna","responsable":"Diego Hernandez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":72.4,"estado":"P","fechaSolicitud":"2025-10-07","fechaVisita":"2025-10-13","fechaRecepcion":"2025-10-15","fechaOpinion":"2025-10-16","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]}]},{"id":"20494034884","ruc":"20494034884","nombre":"CIMARK CONSTRUCTORES S.A.C.","proyectos":[{"nombre":"QUINTA PRADO I","modalidad":"AVN-S","region":"SAN MARTIN","provincia":"PICOTA","distrito":"TINGO DE PONASA","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":37.7,"estado":"P-CP","fechaSolicitud":"2025-06-04","fechaVisita":"2025-06-11","fechaRecepcion":"2025-06-13","fechaOpinion":"2025-06-13","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP por modificaciones no sustanciales a los planos originales","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":55.3,"estado":"P-CP","fechaSolicitud":"2025-06-25","fechaVisita":"2025-07-01","fechaRecepcion":"2025-07-02","fechaOpinion":"2025-07-08","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP por altura de vano de SS.HH, alineamiento columnas y sección en diagonal","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"3","avance":75.7,"estado":"P-CP","fechaSolicitud":"2025-12-11","fechaVisita":"2025-12-16","fechaRecepcion":"2025-12-19","fechaOpinion":"2025-12-22","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Se observo que los modulos comparten elementos estructurales,","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20602683380","ruc":"20602683380","nombre":"ACS ARQUITECTO E.I.R.L.","proyectos":[{"nombre":"RESIDENCIAL LOS SAUCES II","modalidad":"AVN-S","region":"LIMA","provincia":"LIMA","distrito":"ATE","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":69.8,"estado":"P","fechaSolicitud":"2025-06-12","fechaVisita":"2025-06-14","fechaRecepcion":"2025-06-17","fechaOpinion":"2025-06-17","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":100.0,"estado":"P","fechaSolicitud":"2025-09-24","fechaVisita":"2025-10-04","fechaRecepcion":"2025-10-16","fechaOpinion":"2025-10-16","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20607600881","ruc":"20607600881","nombre":"CORPORACION MARBELEN S.A.C.","proyectos":[{"nombre":"RESIDENCIAL VIA DE FATIMA","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"ARME","supervisiones":[{"nro":"1","avance":46.2,"estado":"P-CP","fechaSolicitud":"2025-06-11","fechaVisita":"2025-06-13","fechaRecepcion":"2025-06-19","fechaOpinion":"2025-06-19","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Deberán presentar factibilidades vigentes en próximo informe. Recomendamos cuidar orden y limpieza, así como seguridad y almacenamiento en obra.","empresaSupervisora":"ARME","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"2","avance":66.7,"estado":"P-CP","fechaSolicitud":"2025-07-21","fechaVisita":"2025-07-25","fechaRecepcion":"2025-08-04","fechaOpinion":"2025-08-11","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Modificación no sustancial, falta orden y limpieza, EPPs, y actualizar factibilidades","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"3","avance":76.9,"estado":"P-CP","fechaSolicitud":"2025-09-04","fechaVisita":"2025-09-09","fechaRecepcion":"2025-09-17","fechaOpinion":"2025-09-19","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: por factibilidades sin vigencia y murete alto detrás de escaleras","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL VIA DEL CARMEN","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":32.1,"estado":"P-CP","fechaSolicitud":"2025-07-21","fechaVisita":"2025-07-25","fechaRecepcion":"2025-08-04","fechaOpinion":"2025-08-11","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Modificación no sustancial, falta orden y limpieza, EPPs, y actualizar factibilidades","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"2","avance":54.2,"estado":"P-CP","fechaSolicitud":"2025-09-04","fechaVisita":"2025-09-09","fechaRecepcion":"2025-09-17","fechaOpinion":"2025-09-19","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: por punto de luz en viguetas y refuerzo horizontal para confinamientos de muros","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"3","avance":76.4,"estado":"P-CP","fechaSolicitud":"2025-10-15","fechaVisita":"2025-10-18","fechaRecepcion":"2025-10-20","fechaOpinion":"2025-10-20","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Envío de documentación","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"4","avance":87.4,"estado":"P-CP","fechaSolicitud":"2025-12-11","fechaVisita":"2025-12-16","fechaRecepcion":"2025-12-22","fechaOpinion":"2025-12-22","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Pendiente envío de la factibilidad vigente de agua y alcantarillado.","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL VIA DE GUADALUPE","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Katty/Joanna","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":30.2,"estado":"P-CP","fechaSolicitud":"2025-10-13","fechaVisita":"2025-10-18","fechaRecepcion":"2025-10-21","fechaOpinion":"2025-10-22","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Omisión de columnetas en el eje 2 y 3 de dptos 103 y 106","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"2","avance":60.4,"estado":"P","fechaSolicitud":"2025-12-11","fechaVisita":"2025-12-16","fechaRecepcion":"2025-12-22","fechaOpinion":"2025-12-22","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]}]},{"id":"20600685342","ruc":"20600685342","nombre":"INVERSIONES & REPRESENTACIONES FERRETERA OLIVA","proyectos":[{"nombre":"PUEBLO TRADICIONAL PITIPO","modalidad":"AVN-C","region":"LAMBAYEQUE","provincia":"FERREÑAFE","distrito":"PITIPO","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"ProUrbe","supervisiones":[{"nro":"CIERRE - ACT","avance":100.0,"estado":"P","fechaSolicitud":"2025-04-10","fechaVisita":"2025-05-07","fechaRecepcion":"2025-06-23","fechaOpinion":"2025-06-23","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"ProUrbe","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20477424121","ruc":"20477424121","nombre":"A &B INVERSIONES Y EVENTOS S.A.C.","proyectos":[{"nombre":"MULTIFAMILIAR MALQUE ACUÑA","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"VIRU","distrito":"VIRU","asesor":"MariaCe/Jhosselin","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":64.2,"estado":"P-CP","fechaSolicitud":"2025-06-12","fechaVisita":"2025-06-14","fechaRecepcion":"2025-06-20","fechaOpinion":"2025-06-23","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP por modificaciones (no sustanciales) a los planos de arquitectura","empresaSupervisora":"Vista del Sol","asesor":"MariaCe/Jhosselin","observaciones":"","imagenes":[]},{"nro":"2","avance":83.9,"estado":"OBS","fechaSolicitud":"2025-07-11","fechaVisita":"2025-07-17","fechaRecepcion":"2025-07-21","fechaOpinion":"2025-07-22","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: Modificaron muro ocacionando reducción de sala multiusos, desplazaron columnas","empresaSupervisora":"Vista del Sol","asesor":"MariaCe/Jhosselin","observaciones":"","imagenes":[]},{"nro":"3","avance":100.0,"estado":"P","fechaSolicitud":"2025-10-23","fechaVisita":"2025-11-01","fechaRecepcion":"2025-11-03","fechaOpinion":"2025-11-04","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"MariaCe/Jhosselin","observaciones":"","imagenes":[]}]},{"nombre":"LAS PALMERAS","modalidad":"AVN-S","region":"AMAZONAS","provincia":"CHACHAPOYAS","distrito":"LEIMEBAMBA","asesor":"MariaCe/Jhosselin","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":40.6,"estado":"P","fechaSolicitud":"2025-09-25","fechaVisita":"2025-10-01","fechaRecepcion":"2025-10-07","fechaOpinion":"2025-10-07","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"MariaCe/Jhosselin","observaciones":"","imagenes":[]},{"nro":"2","avance":67.4,"estado":"P","fechaSolicitud":"2025-10-30","fechaVisita":"2025-11-01","fechaRecepcion":"2025-11-04","fechaOpinion":"2025-11-04","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: PROCEDE","empresaSupervisora":"Vista del Sol","asesor":"Jacqueline","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL RISCO GARCIA","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"VIRU","distrito":"VIRU","asesor":"Jacqueline","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":53.1,"estado":"P","fechaSolicitud":"2025-10-30","fechaVisita":"2025-11-01","fechaRecepcion":"2025-11-03","fechaOpinion":"2025-11-03","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Jacqueline","observaciones":"","imagenes":[]}]}]},{"id":"20607778621","ruc":"20607778621","nombre":"CONSULTORIA E INMOBILIARIA DOMOS HOUSE S.A.C.","proyectos":[{"nombre":"RESIDENCIAL LOS ROBLES","modalidad":"AVN-C","region":"CALLAO","provincia":"CALLAO","distrito":"VENTANILLA","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"ProUrbe","supervisiones":[{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-06-12","fechaVisita":"2025-06-19","fechaRecepcion":"2025-06-23","fechaOpinion":"2025-06-24","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"ProUrbe","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20606722053","ruc":"20606722053","nombre":"CONSTRUCTORA L Y M CONTRATISTAS S.A.C.","proyectos":[{"nombre":"SAN PEDRO LM 34","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":73.0,"estado":"P","fechaSolicitud":"2025-06-18","fechaVisita":"2025-06-21","fechaRecepcion":"2025-06-25","fechaOpinion":"2025-06-25","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Sin observaciones","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"SAN PEDRO LM 72","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":91.0,"estado":"P","fechaSolicitud":"2025-07-08","fechaVisita":"2025-07-11","fechaRecepcion":"2025-07-14","fechaOpinion":"2025-07-14","diasTranscurridos":"","plazoEjecucion":"","comentarios":"","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"SAN PEDRO LM 33","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":77.0,"estado":"P-CP","fechaSolicitud":"2025-09-01","fechaVisita":"2025-09-02","fechaRecepcion":"2025-09-05","fechaOpinion":"2025-09-08","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: cambio de ubicación de cisterna","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"CHOCOPE LM92","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"ASCOPE","distrito":"CHOCOPE","asesor":"Milton/Angelo","responsable":"Diego Hernandez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":60.7,"estado":"P","fechaSolicitud":"2025-10-23","fechaVisita":"2025-10-27","fechaRecepcion":"2025-10-29","fechaOpinion":"2025-10-29","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":83.7,"estado":"P","fechaSolicitud":"2025-11-26","fechaVisita":"2025-12-01","fechaRecepcion":"2025-12-03","fechaOpinion":"2025-12-03","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"CONJUNTO RESIDENCIAL SAN PEDRO LM41","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Milton/Angelo","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":55.0,"estado":"P","fechaSolicitud":"2025-11-24","fechaVisita":"2025-11-25","fechaRecepcion":"2025-11-27","fechaOpinion":"2025-11-28","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"SAN PEDRO LM 97","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Milton/Angelo","responsable":"Paola Ale","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":76.2,"estado":"P-R","fechaSolicitud":"2025-12-10","fechaVisita":"2025-12-12","fechaRecepcion":"2025-12-16","fechaOpinion":"2025-12-16","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-R: Orden y limpieza","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20608550462","ruc":"20608550462","nombre":"AJM ARQUITECTURA E INGENIERIA S.A.C.","proyectos":[{"nombre":"RESIDENCIAL LOS LIRIOS","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"EVT","supervisiones":[{"nro":"1","avance":39.9,"estado":"P-CP","fechaSolicitud":"2025-06-25","fechaVisita":"2025-06-27","fechaRecepcion":"2025-06-30","fechaOpinion":"2025-07-03","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: proceso constructivo de muros, falta aceros verticales","empresaSupervisora":"EVT","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"2","avance":65.6,"estado":"OBS","fechaSolicitud":"2025-07-24","fechaVisita":"2025-07-30","fechaRecepcion":"2025-08-05","fechaOpinion":"2025-08-05","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: reubicación de escalera de gato","empresaSupervisora":"EVT","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-11-14","fechaVisita":"2025-11-25","fechaRecepcion":"2025-11-21","fechaOpinion":"2025-11-24","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"EVT","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]},{"nombre":"RESIDENCIAL LOS GIRASOLES","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"EVT","supervisiones":[{"nro":"1","avance":42.5,"estado":"P","fechaSolicitud":"2025-09-04","fechaVisita":"2025-09-08","fechaRecepcion":"2025-09-11","fechaOpinion":"2025-09-12","diasTranscurridos":"","plazoEjecucion":"","comentarios":"PROCEDE","empresaSupervisora":"EVT","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"2","avance":70.2,"estado":"OBS","fechaSolicitud":"2025-10-21","fechaVisita":"2025-10-23","fechaRecepcion":"2025-10-28","fechaOpinion":"2025-10-29","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: % de avance menor al del cronograma","empresaSupervisora":"EVT","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"3","avance":100.0,"estado":"P","fechaSolicitud":"2025-12-10","fechaVisita":"2025-12-13","fechaRecepcion":"2025-12-17","fechaOpinion":"2025-12-17","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"EVT","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]}]},{"id":"20600923979","ruc":"20600923979","nombre":"CASTILLO DIAZ CONSTRUCTORES E.I.R.L.","proyectos":[{"nombre":"SAN PEDRO CD66","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"PACASMAYO","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":60.0,"estado":"P-CP","fechaSolicitud":"2025-06-24","fechaVisita":"2025-06-28","fechaRecepcion":"2025-07-01","fechaOpinion":"2025-07-02","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Cambio de posición de la cisterna junto a la escalera","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"SAN PEDRO CD67","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":29.5,"estado":"P","fechaSolicitud":"2025-06-24","fechaVisita":"2025-07-04","fechaRecepcion":"2025-07-09","fechaOpinion":"2025-07-10","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20559962024","ruc":"20559962024","nombre":"PR & CB SERVICIOS GENERALES E.I.R.L.","proyectos":[{"nombre":"MULTIFAMILIAR JOSE GERARDO","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"CHEPEN","distrito":"PUEBLO NUEVO","asesor":"Vanessa","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":49.7,"estado":"P-CP","fechaSolicitud":"2025-06-27","fechaVisita":"2025-07-03","fechaRecepcion":"2025-07-06","fechaOpinion":"2025-07-08","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP por vano adicional en muro","empresaSupervisora":"Vista del Sol","asesor":"Vanessa","observaciones":"","imagenes":[]},{"nro":"2","avance":83.0,"estado":"P","fechaSolicitud":"2025-10-30","fechaVisita":"2025-11-04","fechaRecepcion":"2025-11-05","fechaOpinion":"2025-11-05","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Vanessa/Angelo","observaciones":"","imagenes":[]}]},{"nombre":"MULTIFAMILIAR PROGRESO","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"CHEPEN","distrito":"CHEPEN","asesor":"Vanessa/Giovanny","responsable":"Paola Ale","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":60.9,"estado":"P-R","fechaSolicitud":"2025-12-03","fechaVisita":"2025-12-15","fechaRecepcion":"2025-12-16","fechaOpinion":"2025-12-16","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-R: Cambio de posición de cisterna.","empresaSupervisora":"Vista del Sol","asesor":"Vanessa/Giovanny","observaciones":"","imagenes":[]}]}]},{"id":"20605952969","ruc":"20605952969","nombre":"XIMAR INMOBILIARIA S.A.C.","proyectos":[{"nombre":"FELIPE MARROQUIN","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":38.2,"estado":"P","fechaSolicitud":"2025-07-01","fechaVisita":"2025-07-04","fechaRecepcion":"2025-07-07","fechaOpinion":"2025-07-08","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Procede","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"2","avance":75.0,"estado":"P-CP","fechaSolicitud":"2025-09-05","fechaVisita":"2025-09-09","fechaRecepcion":"16-09-05","fechaOpinion":"2025-09-18","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Columnetas confinadas de escaleras con departamentos.","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-11-03","fechaVisita":"2025-11-14","fechaRecepcion":"2025-12-01","fechaOpinion":"2025-12-01","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]}]},{"id":"20605708227","ruc":"20605708227","nombre":"ARQUING COMPANY S.A.C.","proyectos":[{"nombre":"RESIDENCIAL BELLA","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"TRUJILLO","distrito":"HUANCHACO","asesor":"Vanessa","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":42.7,"estado":"P","fechaSolicitud":"2025-07-02","fechaVisita":"2025-07-08","fechaRecepcion":"2025-07-10","fechaOpinion":"2025-07-11","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Procede","empresaSupervisora":"Vista del Sol","asesor":"Vanessa","observaciones":"","imagenes":[]},{"nro":"1","avance":81.7,"estado":"P-CP","fechaSolicitud":"2025-10-28","fechaVisita":"2025-11-04","fechaRecepcion":"2025-11-07","fechaOpinion":"2025-11-07","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Pendiente envío de Poliza CAR","empresaSupervisora":"Vista del Sol","asesor":"Vanessa/Giovanny","observaciones":"","imagenes":[]}]}]},{"id":"20608185942","ruc":"20608185942","nombre":"CONSTRUCTORA VIGLE E.I.R.L.","proyectos":[{"nombre":"RESIDENCIAL SANTIAGO","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"ASCOPE","distrito":"PAIJAN","asesor":"Milton/Angelo","responsable":"","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":84.0,"estado":"P-CP","fechaSolicitud":"2025-07-04","fechaVisita":"2025-07-09","fechaRecepcion":"2025-07-10","fechaOpinion":"2025-07-11","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: por irregularidades en construcción","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":98.6,"estado":"P","fechaSolicitud":"2025-09-05","fechaVisita":"2025-09-10","fechaRecepcion":"2025-09-11","fechaOpinion":"2025-09-12","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: PROCEDE","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20550632901","ruc":"20550632901","nombre":"GABINETE PARA EL DESARROLLO ANDINICO S.A.C.","proyectos":[{"nombre":"HH.UU. NUEVO ZANJA - ETAPA 1 - SUB ETAPA 1","modalidad":"AVN-S","region":"ANCASH","provincia":"CARHUAZ","distrito":"YUGAR","asesor":"Vanessa","responsable":"","empresaSupervisora":"Arquitecto Carpintero","supervisiones":[{"nro":"1","avance":59.5,"estado":"OBS","fechaSolicitud":"2025-07-04","fechaVisita":"2025-07-18","fechaRecepcion":"2025-07-25","fechaOpinion":"2025-08-01","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: Falta licencia de H.U. y edif. vigentes, falta póliza CAR vigente, no se verifica preventa","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vanessa","observaciones":"","imagenes":[]}]},{"nombre":"NUEVO ZANJA","modalidad":"AVN-S","region":"ANCASH","provincia":"CARHUAZ","distrito":"YUGAR","asesor":"Vanessa","responsable":"Erik Sarmiento","empresaSupervisora":"Arquitecto Carpintero","supervisiones":[{"nro":"2","avance":26.0,"estado":"OBS","fechaSolicitud":"2025-10-24","fechaVisita":"2025-11-01","fechaRecepcion":"2025-11-04","fechaOpinion":"2025-11-10","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: % avance menor al cronograma. No se cuenta con Licencia de Habilitación Urbana","empresaSupervisora":"Arquitecto Carpintero","asesor":"Vanessa","observaciones":"","imagenes":[]}]}]},{"id":"20447637295","ruc":"20447637295","nombre":"CONSTRUCTORA PROHABIT E INMOBILIARIA S.A.C.","proyectos":[{"nombre":"PERLAS DEL ALTIPLANO AMPLIACIÓN","modalidad":"AVN-C","region":"PUNO","provincia":"SAN ROMAN","distrito":"JULIACA","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"EVT","supervisiones":[{"nro":"CIERRE","avance":100.0,"estado":"","fechaSolicitud":"2025-06-19","fechaVisita":"2025-06-19","fechaRecepcion":"2025-06-20","fechaOpinion":"NA (Comerc","diasTranscurridos":"","plazoEjecucion":"","comentarios":"Comercial gestionó de manera independiente.","empresaSupervisora":"EVT","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]}]},{"id":"20608105540","ruc":"20608105540","nombre":"ALTO IMPACTO CONSTRUCTORA Y COMERCIALIZADORA INMOBILIARIA E.I.R.L.","proyectos":[{"nombre":"RESIDENCIAL MARIANA IV","modalidad":"AVN-S","region":"LIMA","provincia":"LIMA","distrito":"SANTA ROSA","asesor":"Katty/Joanna","responsable":"","empresaSupervisora":"ProUrbe","supervisiones":[{"nro":"1","avance":66.2,"estado":"P-CP","fechaSolicitud":"2025-08-12","fechaVisita":"2025-08-15","fechaRecepcion":"2025-08-19","fechaOpinion":"2025-08-20","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Orden y limpieza, sin barandas, ladrillo suelto por caerse","empresaSupervisora":"ProUrbe","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]}]},{"id":"20610371486","ruc":"20610371486","nombre":"CHANG CONSTRUCTORES S.A.C.","proyectos":[{"nombre":"PAIJAN CH 14","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"ASCOPE","distrito":"PAIJAN","asesor":"Milton/Angelo","responsable":"Paola Ale","empresaSupervisora":"EVT","supervisiones":[{"nro":"1","avance":77.0,"estado":"P-CP","fechaSolicitud":"2025-09-10","fechaVisita":"2025-09-17","fechaRecepcion":"2025-09-23","fechaOpinion":"2025-09-25","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Pendiente apertura y dimensiones de vanos de baño","empresaSupervisora":"EVT","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20503597510","ruc":"20503597510","nombre":"MAESCORP S.A.C.","proyectos":[{"nombre":"MULTIFAMILIAR SAN MARTIN","modalidad":"AVN-S","region":"AYACUCHO","provincia":"LA MAR","distrito":"AYNA","asesor":"Vicky/Fiorela","responsable":"Xiomara Ames","empresaSupervisora":"ARME","supervisiones":[{"nro":"1","avance":32.7,"estado":"P-CP","fechaSolicitud":"2025-09-02","fechaVisita":"2025-09-09","fechaRecepcion":"2025-09-12","fechaOpinion":"2025-09-17","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP","empresaSupervisora":"ARME","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"2","avance":54.9,"estado":"P-CP","fechaSolicitud":"2025-10-30","fechaVisita":"2025-11-04","fechaRecepcion":"2025-11-06","fechaOpinion":"2025-11-07","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Columnetas faltantes en diferentes niveles, cronograma retrasado","empresaSupervisora":"ARME","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]},{"nro":"3","avance":73.8,"estado":"","fechaSolicitud":"2025-12-10","fechaVisita":"2025-12-15","fechaRecepcion":"2025-12-18","fechaOpinion":"2025-12-18","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-R: Se recomienda a la E.T. realizar el drenaje y la limpieza correspondiente","empresaSupervisora":"ARME","asesor":"Vicky/Fiorela","observaciones":"","imagenes":[]}]}]},{"id":"20560173050","ruc":"20560173050","nombre":"CONSTRUCTORA MAAROM S.A.C.","proyectos":[{"nombre":"HHUU RESIDENCIAL LAS FLORES DE GUADALUPE","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"GUADALUPE","asesor":"Milton/Angelo","responsable":"Paola Ale","empresaSupervisora":"ARME","supervisiones":[{"nro":"1","avance":33.3,"estado":"P-CP","fechaSolicitud":"2025-09-19","fechaVisita":"2025-09-23","fechaRecepcion":"2025-09-30","fechaOpinion":"2025-10-01","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Acero oxidado, cangrejeras, deficiencia de almacenamiento de los agregados,","empresaSupervisora":"ARME","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":43.0,"estado":"OBS","fechaSolicitud":"2025-11-20","fechaVisita":"2025-12-01","fechaRecepcion":"2025-12-04","fechaOpinion":"2025-12-11","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: Proyecto por debajo del cronograma de avance.\nP-CP: Fondos No Utilizados","empresaSupervisora":"ARME","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20610215034","ruc":"20610215034","nombre":"ALBRU DEL SUR S.A.C.","proyectos":[{"nombre":"VIVIENDA MULTIFAMILIAR LA ESTANCIA","modalidad":"AVN-S","region":"ICA","provincia":"CHINCHA","distrito":"PUEBLO NUEVO","asesor":"Vanessa","responsable":"Erik Sarmiento","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":37.4,"estado":"P-R","fechaSolicitud":"2025-09-15","fechaVisita":"2025-09-26","fechaRecepcion":"2025-09-30","fechaOpinion":"2025-10-02","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Vanessa","observaciones":"","imagenes":[]}]}]},{"id":"20606203374","ruc":"20606203374","nombre":"A & A PROMOTORES CONSTRUCTORES S.A.C.","proyectos":[{"nombre":"RESIDENCIAL LAS VIÑAS DE GUADALUPE","modalidad":"AVN-S","region":"ICA","provincia":"ICA","distrito":"SALAS","asesor":"Patricia/Hernando","responsable":"Paola Ale","empresaSupervisora":"MASHA","supervisiones":[{"nro":"1","avance":75.9,"estado":"P","fechaSolicitud":"2025-09-04","fechaVisita":"2025-09-22","fechaRecepcion":"2025-10-02","fechaOpinion":"2025-10-02","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"MASHA","asesor":"Patricia/Hernando","observaciones":"","imagenes":[]}]}]},{"id":"20559747727","ruc":"20559747727","nombre":"INVERSIONES Y SERVICIOS GENERALES BASANCH E.I.R.L.","proyectos":[{"nombre":"MULTIFAMILIAR ARIAS","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"PACASMAYO","asesor":"Katty/Joanna","responsable":"Paola Ale","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":84.7,"estado":"P-CP","fechaSolicitud":"2025-10-09","fechaVisita":"2025-10-13","fechaRecepcion":"2025-10-17","fechaOpinion":"2025-10-20","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: No adjunto la Poliza Car","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]}]},{"id":"20602628559","ruc":"20602628559","nombre":"CONSTRUCTORA DEL ORIENTE E Y K S.A.C.","proyectos":[{"nombre":"RESIDENCIAL ALAMEDA VERDE","modalidad":"AVN-S","region":"SAN MARTIN","provincia":"SAN MARTIN","distrito":"JUAN GUERRA","asesor":"Carmen","responsable":"Erik Sarmiento","empresaSupervisora":"ARME","supervisiones":[{"nro":"1","avance":0.0,"estado":"OBS","fechaSolicitud":"2025-10-15","fechaVisita":"2025-10-17","fechaRecepcion":"2025-10-20","fechaOpinion":"2025-10-20","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: nula ejecución del proyecto","empresaSupervisora":"ARME","asesor":"Carmen","observaciones":"","imagenes":[]}]}]},{"id":"20600577221","ruc":"20600577221","nombre":"INVERSIONES Y SERVICIOS SIGMA S.A.C.","proyectos":[{"nombre":"RESIDENCIAL SOL URBANO","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"ASCOPE","distrito":"PAIJAN","asesor":"Milton/Angelo","responsable":"Diego Hernandez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":36.3,"estado":"","fechaSolicitud":"2025-10-16","fechaVisita":"2025-10-22","fechaRecepcion":"2025-10-24","fechaOpinion":"2025-10-24","diasTranscurridos":"","plazoEjecucion":"","comentarios":"NP: Deficit","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]},{"nro":"2","avance":56.7,"estado":"P","fechaSolicitud":"2025-11-21","fechaVisita":"2025-11-21","fechaRecepcion":"2025-11-26","fechaOpinion":"2025-11-26","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"MORINC CONSTRUCTORA E INMOBILIARIA S.A.C.","ruc":"","nombre":"MORINC CONSTRUCTORA E INMOBILIARIA S.A.C.","proyectos":[{"nombre":"URB. LAS PRADERAS ETAPA I, III Y IV","modalidad":"AVN-S","region":"TACNA","provincia":"TACNA","distrito":"TACNA","asesor":"Katty/Joanna","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":46.1,"estado":"P-R","fechaSolicitud":"2025-10-06","fechaVisita":"2025-10-18","fechaRecepcion":"2025-10-29","fechaOpinion":"2025-10-29","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-R: Póliza CAR no requerida, sin embargo hay partidas por finalizar de HU y ejecución de módulos","empresaSupervisora":"Vista del Sol","asesor":"Katty/Joanna","observaciones":"","imagenes":[]}]}]},{"id":"20602987923","ruc":"20602987923","nombre":"GRUPO INGENOR S.A.C.","proyectos":[{"nombre":"122-02-04972-15","modalidad":"AVN-C","region":"LA LIBERTAD","provincia":"PACASMAYO","distrito":"SAN PEDRO DE LLOC","asesor":"Milton/Angelo","responsable":"Paola Ale","empresaSupervisora":"ARME","supervisiones":[{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-10-02","fechaVisita":"2025-10-07","fechaRecepcion":"2025-11-04","fechaOpinion":"2025-11-04","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"ARME","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20611293349","ruc":"20611293349","nombre":"CONSTRUCTORA E INMOBILIARIA H & G S.A.C.","proyectos":[{"nombre":"MULTIFAMILIAR FLORENCIA DE MORA HG-01","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"TRUJILLO","distrito":"FLORENCIA DE MORA","asesor":"Milton/Angelo","responsable":"Paola Ale","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":81.9,"estado":"P-R","fechaSolicitud":"2025-11-11","fechaVisita":"2025-11-13","fechaRecepcion":"2025-11-17","fechaOpinion":"2025-11-17","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-R: Actualizar planos previo a la conformidad","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20611337222","ruc":"20611337222","nombre":"SALMA CONSTRUCTORES GENERALES EIRL","proyectos":[{"nombre":"LA UNIÓN S-82","modalidad":"AVN-S","region":"PIURA","provincia":"PIURA","distrito":"LA UNIÓN","asesor":"Milton/Angelo","responsable":"Diego Hernandez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":63.0,"estado":"P","fechaSolicitud":"2025-10-24","fechaVisita":"2025-11-12","fechaRecepcion":"2025-11-17","fechaOpinion":"2025-11-17","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20608595105","ruc":"20608595105","nombre":"TEAM GILES BARRETO S.A.C.","proyectos":[{"nombre":"RESIDENCIAL RITUAY","modalidad":"AVN-C","region":"AMAZONAS","provincia":"LUYA","distrito":"SANTO TOMAS","asesor":"Vanessa","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-10-27","fechaVisita":"2025-11-01","fechaRecepcion":"2025-11-19","fechaOpinion":"2025-11-19","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-CP: Horno a demoler en diciembre","empresaSupervisora":"Vista del Sol","asesor":"Vanessa","observaciones":"","imagenes":[]}]}]},{"id":"ALBRU DEL SUR S.A.C.","ruc":"","nombre":"ALBRU DEL SUR S.A.C.","proyectos":[{"nombre":"VIVIENDA MULTIFAMILIAR LA ESTANCIA","modalidad":"AVN-S","region":"ICA","provincia":"CHINCHA","distrito":"PUEBLO NUEVO","asesor":"Vanessa","responsable":"Erik Sarmiento","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"2","avance":74.8,"estado":"P-R","fechaSolicitud":"2025-11-11","fechaVisita":"2025-11-18","fechaRecepcion":"2025-11-19","fechaOpinion":"2025-11-19","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P-R: Cambio en peldaños de escalera","empresaSupervisora":"Vista del Sol","asesor":"Vanessa","observaciones":"","imagenes":[]}]}]},{"id":"INVERSIONES STEBAS E.I.R.L.","ruc":"","nombre":"INVERSIONES STEBAS E.I.R.L.","proyectos":[{"nombre":"RESIDENCIAL AMAUTA II","modalidad":"AVN-S","region":"LIMA","provincia":"LIMA","distrito":"ATE","asesor":"Milton/Angelo","responsable":"Diego Hernandez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":46.4,"estado":"P","fechaSolicitud":"2025-11-18","fechaVisita":"2025-11-22","fechaRecepcion":"2025-11-24","fechaOpinion":"2025-11-25","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20601722128","ruc":"20601722128","nombre":"C & C CREARCO CONSTRUYE S.A.C.","proyectos":[{"nombre":"URBANIZACION LAS PRADERAS","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"CHEPEN","distrito":"CHEPEN","asesor":"Milton/Angelo","responsable":"Paola Ale","empresaSupervisora":"CO-MANAGEMENT","supervisiones":[{"nro":"1","avance":29.5,"estado":"OBS","fechaSolicitud":"2025-11-07","fechaVisita":"2025-11-11","fechaRecepcion":"2025-11-24","fechaOpinion":"2025-11-25","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: Poliza Car menor al costo de construcción y de HU/Diferencia de 10.66% entre el avance programado(40.14%) y avance ejecutado(29.48%)/ Factibilidad de Agua y alcantarillado por 117 lotes.\nLEV: Déficit aprobado excepcionalmente por GR / Cotizará nueva Póliza CAR / Actualizó cronograma / Entregará obra concluida a EPS","empresaSupervisora":"CO-MANAGEMENT","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20604732078","ruc":"20604732078","nombre":"KSA CONSTRUCCIONES S.A.C.","proyectos":[{"nombre":"HABILITACION URBANA CON CONSTRUCCION SIMULTANEA ANA CAMILA DE ASCOPE","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"ASCOPE","distrito":"ASCOPE","asesor":"Jacqueline","responsable":"Israel Vilchez","empresaSupervisora":"MASHA","supervisiones":[{"nro":"1","avance":null,"estado":"","fechaSolicitud":"2025-10-29","fechaVisita":"2025-10-29","fechaRecepcion":null,"fechaOpinion":null,"diasTranscurridos":"","plazoEjecucion":"","comentarios":"","empresaSupervisora":"MASHA","asesor":"Jacqueline","observaciones":"","imagenes":[]}]}]},{"id":"INMOBILIARIA VASQUEZ CABANILLAS E.I.R.L.","ruc":"","nombre":"INMOBILIARIA VASQUEZ CABANILLAS E.I.R.L.","proyectos":[{"nombre":"MULTIFAMILIAR MUÑOZ","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"CHEPEN","distrito":"PACANGA","asesor":"Milton/Angelo","responsable":"Paola Ale","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":35.7,"estado":"OBS","fechaSolicitud":"2025-11-12","fechaVisita":"2025-11-25","fechaRecepcion":"2025-11-27","fechaOpinion":"2025-11-28","diasTranscurridos":"","plazoEjecucion":"","comentarios":"OBS: Proyecto por debajo del cronograma de avance.","empresaSupervisora":"Vista del Sol","asesor":"Milton/Angelo","observaciones":"","imagenes":[]}]}]},{"id":"20601661323","ruc":"20601661323","nombre":"INVERSIONES Y SERVICIOS GENERALES GALLEGO S.R.L.","proyectos":[{"nombre":"MULTIFAMILIAR RODAS","modalidad":"AVN-S","region":"LA LIBERTAD","provincia":"CHEPEN","distrito":"CHEPEN","asesor":"Vanessa","responsable":"Israel Vilchez","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"1","avance":80.0,"estado":"P","fechaSolicitud":"2025-11-21","fechaVisita":"2025-11-25","fechaRecepcion":"2025-11-27","fechaOpinion":"2025-11-28","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Vanessa","observaciones":"","imagenes":[]}]}]},{"id":"20607892866","ruc":"20607892866","nombre":"PROMOTORA OASIS EL CUCHO S.A.C.","proyectos":[{"nombre":"RESIDENCIAL OASIS EL CUCHO","modalidad":"AVN-C","region":"PIURA","provincia":"SULLANA","distrito":"SULLANA","asesor":"Patricia/Giovanny","responsable":"Erik Sarmiento","empresaSupervisora":"Vista del Sol","supervisiones":[{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-12-01","fechaVisita":"2025-12-01","fechaRecepcion":"2025-12-04","fechaOpinion":"2025-12-10","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Patricia/Giovanny","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-12-01","fechaVisita":"2025-12-01","fechaRecepcion":"2025-12-04","fechaOpinion":"2025-12-10","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Patricia/Giovanny","observaciones":"","imagenes":[]},{"nro":"CIERRE","avance":100.0,"estado":"P","fechaSolicitud":"2025-12-01","fechaVisita":"2025-12-01","fechaRecepcion":"2025-12-04","fechaOpinion":"2025-12-10","diasTranscurridos":"","plazoEjecucion":"","comentarios":"P: Procede","empresaSupervisora":"Vista del Sol","asesor":"Patricia/Giovanny","observaciones":"","imagenes":[]}]}]}];
+
+// ─── HELPERS ──────────────────────────────────────────────────────────────────
+const uid  = () => Math.random().toString(36).slice(2,9);
+const now  = () => new Date().toISOString().slice(0,10);
+const fmtDate = (d) => { if(!d) return "—"; try { const [y,m,dd]=d.split("-"); return `${dd}/${m}/${y}`; } catch{return d;} };
+const lastSup = (proy) => { const s=proy.supervisiones; return s.length ? s[s.length-1] : null; };
+const estadoColor = (e) => ESTADO_COLOR[e?.trim().toUpperCase()] || ESTADO_COLOR[e] || "#6b8f71";
+const estadoLabel = (e) => ESTADO_LABEL[e?.trim().toUpperCase()] || e || "—";
+
+// ─── COLORS & STYLES ─────────────────────────────────────────────────────────
+const c = {
+  bg:"#eef4f0", panel:"#ffffff", sidebar:"#1b4332", border:"rgba(27,67,50,0.12)",
+  primary:"#2d6a4f", primaryDim:"rgba(45,106,79,0.1)", accent:"#52b788",
+  text:"#1a2e22", muted:"#6b8f71", mutedLight:"#a8c5b0",
+  green:"#2d6a4f", greenLight:"#52b788", red:"#c0392b", orange:"#e67e22", blue:"#2471a3", amber:"#d97706",
+};
+const S = {
+  app:      { fontFamily:"'DM Sans',sans-serif", background:c.bg, minHeight:"100vh", color:c.text, display:"flex" },
+  sidebar:  { width:230, minWidth:230, background:c.sidebar, padding:"28px 0", display:"flex", flexDirection:"column", position:"sticky", top:0, height:"100vh" },
+  logo:     { padding:"0 20px 24px", borderBottom:"1px solid rgba(255,255,255,0.1)", marginBottom:8 },
+  logoMark: { fontSize:11, fontWeight:800, letterSpacing:"0.15em", color:"#a8e6c1", textTransform:"uppercase" },
+  logoSub:  { fontSize:10, color:"rgba(255,255,255,0.45)", marginTop:2 },
+  nav: (a) => ({ display:"flex", alignItems:"center", gap:10, padding:"9px 20px", cursor:"pointer", fontSize:13, fontWeight:500,
+    color: a ? "#ffffff" : "rgba(255,255,255,0.55)", background: a ? "rgba(255,255,255,0.12)":"transparent",
+    borderLeft:`2px solid ${a?"#a8e6c1":"transparent"}`, transition:"all 0.15s" }),
+  main:     { flex:1, overflow:"auto", padding:"36px 44px", maxWidth:"calc(100vw - 230px)" },
+  h1:       { fontSize:24, fontWeight:700, color:c.text, marginBottom:4 },
+  sub:      { fontSize:12, color:c.muted, marginBottom:32 },
+  kgrid:    { display:"grid", gap:14, marginBottom:28 },
+  kcard:    { background:c.panel, borderRadius:10, padding:"18px 20px", border:`1px solid ${c.border}`, boxShadow:"0 1px 4px rgba(27,67,50,0.06)" },
+  klabel:   { fontSize:10, fontWeight:700, letterSpacing:"0.1em", color:c.muted, textTransform:"uppercase", marginBottom:6 },
+  kval:     { fontSize:26, fontWeight:800, lineHeight:1 },
+  ksub:     { fontSize:11, color:c.mutedLight, marginTop:5 },
+  card:     { background:c.panel, borderRadius:10, padding:"22px 24px", border:`1px solid ${c.border}`, boxShadow:"0 1px 4px rgba(27,67,50,0.06)" },
+  secTitle: { fontSize:10, fontWeight:800, letterSpacing:"0.12em", color:c.primary, textTransform:"uppercase", marginBottom:14 },
+  grid2:    { display:"grid", gridTemplateColumns:"1fr 1fr", gap:14 },
+  badge: (col) => ({ display:"inline-block", fontSize:9, fontWeight:800, letterSpacing:"0.08em", textTransform:"uppercase",
+    padding:"3px 7px", borderRadius:4, background:col+"18", color:col, border:`1px solid ${col}44` }),
+  progress: { background:"#d8ece1", borderRadius:4, height:6, overflow:"hidden" },
+  progressFill: (p,col) => ({ width:`${Math.min(p,100)}%`, height:"100%", background:`linear-gradient(90deg,${col}88,${col})`, borderRadius:4, transition:"width 0.5s" }),
+  tab: (a) => ({ padding:"7px 14px", fontSize:11, fontWeight:700, letterSpacing:"0.07em", textTransform:"uppercase", cursor:"pointer",
+    borderRadius:6, background: a ? c.primaryDim:"transparent", color: a ? c.primary:c.muted,
+    border:`1px solid ${a?"rgba(45,106,79,0.3)":"transparent"}`, transition:"all 0.15s" }),
+  btn: (v="primary") => ({
+    padding:"8px 16px", borderRadius:7, fontSize:12, fontWeight:700, cursor:"pointer", border:"none", transition:"all 0.15s",
+    ...(v==="primary" ? {background:c.primary,color:"#fff"} :
+       v==="danger"   ? {background:"#fdecea",color:c.red,border:`1px solid ${c.red}44`} :
+       {background:"#f0f4f1",color:c.muted,border:`1px solid ${c.border}`}),
+  }),
+  input:    { background:"#f5faf7", border:`1px solid ${c.border}`, borderRadius:7, padding:"9px 12px", fontSize:13, color:c.text, width:"100%", boxSizing:"border-box", outline:"none" },
+  label:    { fontSize:10, fontWeight:700, letterSpacing:"0.08em", color:c.muted, textTransform:"uppercase", marginBottom:5, display:"block" },
+  formRow:  { marginBottom:16 },
+  modal:    { position:"fixed", inset:0, background:"rgba(27,67,50,0.4)", display:"flex", alignItems:"center", justifyContent:"center", zIndex:1000, backdropFilter:"blur(4px)" },
+  modalBox: { background:c.panel, border:`1px solid ${c.border}`, borderRadius:14, padding:"28px 32px", width:560, maxWidth:"92vw", maxHeight:"85vh", overflowY:"auto", boxShadow:"0 8px 32px rgba(27,67,50,0.15)" },
+  syncBar:  { position:"fixed", bottom:20, right:24, background:c.panel, border:`1px solid ${c.border}`, borderRadius:8, padding:"8px 16px", fontSize:11, color:c.muted, display:"flex", alignItems:"center", gap:8, zIndex:100, boxShadow:"0 2px 8px rgba(27,67,50,0.1)" },
+  pulse:    { width:7, height:7, borderRadius:"50%", background:c.greenLight, boxShadow:`0 0 6px ${c.greenLight}` },
+};
+
+// ─── SMALL COMPONENTS ────────────────────────────────────────────────────────
+const Badge        = ({label,color}) => <span style={S.badge(color||c.muted)}>{label}</span>;
+const EstadoBadge  = ({estado}) => <Badge label={estadoLabel(estado)} color={estadoColor(estado)} />;
+const ProgressBar  = ({pct,color}) => <div style={S.progress}><div style={S.progressFill(pct,color||c.primary)}/></div>;
+const KpiCard      = ({label,value,sub,accent}) => (
+  <div style={S.kcard}>
+    <div style={S.klabel}>{label}</div>
+    <div style={{...S.kval,color:accent||c.text}}>{value}</div>
+    {sub && <div style={S.ksub}>{sub}</div>}
+  </div>
+);
+const Field = ({label,children}) => (
+  <div style={S.formRow}>
+    <label style={S.label}>{label}</label>
+    {children}
+  </div>
+);
+const Input    = (p) => <input    {...p} style={{...S.input,...(p.style||{})}} />;
+const Textarea = (p) => <textarea {...p} style={{...S.input,minHeight:72,resize:"vertical",...(p.style||{})}} />;
+const Select   = (p) => <select   {...p} style={{...S.input,...(p.style||{})}} />;
+
+function Modal({title,onClose,children,wide}) {
+  return (
+    <div style={S.modal} onClick={e=>e.target===e.currentTarget&&onClose()}>
+      <div style={{...S.modalBox,width:wide?720:560}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:22}}>
+          <div style={{fontSize:16,fontWeight:700}}>{title}</div>
+          <button onClick={onClose} style={{...S.btn("ghost"),padding:"4px 10px"}}>✕</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// ─── LOGIN ───────────────────────────────────────────────────────────────────
+function UserSelect({onSelect,creds}) {
+  const [user,setUser]   = useState(USERS[0]);
+  const [pass,setPass]   = useState("");
+  const [error,setError] = useState("");
+
+  const handleLogin = () => {
+    const expected = (creds||DEFAULT_CREDS)[user];
+    if(!expected || pass !== expected) { setError("Contraseña incorrecta."); return; }
+    setError("");
+    onSelect(user);
+  };
+
+  return (
+    <div style={{minHeight:"100vh",background:c.bg,display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"'DM Sans',sans-serif"}}>
+      <style>{`@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;800&display=swap');`}</style>
+      <div style={{background:c.panel,border:`1px solid ${c.border}`,borderRadius:16,padding:"44px 52px",width:360,boxShadow:"0 4px 24px rgba(27,67,50,0.1)"}}>
+        <div style={{textAlign:"center",marginBottom:32}}>
+          <div style={{fontSize:11,fontWeight:800,letterSpacing:"0.15em",color:c.primary,textTransform:"uppercase",marginBottom:6}}>FONDOTRACK</div>
+          <div style={{fontSize:22,fontWeight:700,marginBottom:4}}>Iniciar sesión</div>
+          <div style={{fontSize:12,color:c.muted}}>AVN · Supervisiones</div>
+        </div>
+        <div style={S.formRow}>
+          <label style={S.label}>Usuario</label>
+          <select value={user} onChange={e=>{setUser(e.target.value);setError("");}} style={{...S.input,appearance:"auto"}}>
+            {USERS.map(u=><option key={u} value={u}>{u}</option>)}
+          </select>
+        </div>
+        <div style={S.formRow}>
+          <label style={S.label}>Contraseña</label>
+          <input type="password" value={pass} onChange={e=>{setPass(e.target.value);setError("");}}
+            onKeyDown={e=>e.key==="Enter"&&handleLogin()}
+            placeholder="Ingresa tu contraseña"
+            style={{...S.input}} />
+        </div>
+        {error && <div style={{fontSize:12,color:c.red,marginBottom:12,padding:"8px 12px",background:"#fdecea",borderRadius:7}}>{error}</div>}
+        <button style={{...S.btn("primary"),width:"100%",padding:"11px",fontSize:14,marginTop:4}} onClick={handleLogin}>
+          Ingresar →
+        </button>
+        <div style={{textAlign:"center",marginTop:16,fontSize:11,color:c.mutedLight}}>
+          ¿Olvidaste tu contraseña? Contacta a {ADMIN_USER}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── DASHBOARD ────────────────────────────────────────────────────────────────
+function Dashboard({promotores}) {
+  const allProyectos   = promotores.flatMap(p=>p.proyectos);
+  const allSupervision = allProyectos.flatMap(p=>p.supervisiones);
+  const estadoCount    = {P:0,"P-R":0,"P-CP":0,OBS:0,NP:0};
+  allProyectos.forEach(p => { const s=lastSup(p); if(s) { const e=(s.estado||"").trim().toUpperCase(); if(e in estadoCount) estadoCount[e]++; } });
+  const conAlerta = estadoCount.OBS + estadoCount.NP;
+
+  const pieData = [
+    {name:"Procede",     value:estadoCount.P,    color:c.green},
+    {name:"P-CP",        value:estadoCount["P-CP"], color:c.amber},
+    {name:"P-R",         value:estadoCount["P-R"],  color:c.blue},
+    {name:"Observado",   value:estadoCount.OBS,  color:c.orange},
+    {name:"No Procede",  value:estadoCount.NP,   color:c.red},
+  ].filter(d=>d.value>0);
+
+  const topPromotores = [...promotores]
+    .sort((a,b)=>b.proyectos.length-a.proyectos.length)
+    .slice(0,8)
+    .map(p=>({name:p.nombre.split(" ").slice(0,3).join(" "), proyectos:p.proyectos.length}));
+
+  return (
+    <div>
+      <div style={S.h1}>Dashboard</div>
+      <div style={S.sub}>Portafolio AVN-S y AVN-C · {promotores.length} promotores activos</div>
+      <div style={{...S.kgrid, gridTemplateColumns:"repeat(4,1fr)"}}>
+        <KpiCard label="Promotores"        value={promotores.length}        sub={`${allProyectos.length} proyectos en total`} accent={c.primary} />
+        <KpiCard label="Total Proyectos"   value={allProyectos.length}      sub={`${allSupervision.length} supervisiones registradas`} accent={c.primary} />
+        <KpiCard label="Proceden"          value={estadoCount.P + estadoCount["P-R"] + estadoCount["P-CP"]} sub="P + P-R + P-CP (última sup)" accent={c.green} />
+        <KpiCard label="Con Alertas"       value={conAlerta} sub={`${estadoCount.OBS} observados · ${estadoCount.NP} no proceden`} accent={conAlerta>0?c.red:c.muted} />
+      </div>
+      <div style={S.grid2}>
+        <div style={S.card}>
+          <div style={S.secTitle}>Estado de Proyectos (Última Supervisión)</div>
+          <ResponsiveContainer width="100%" height={200}>
+            <PieChart>
+              <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={75} label={({name,value})=>`${name}: ${value}`} labelLine={false} style={{fontSize:10}}>
+                {pieData.map((d,i)=><Cell key={i} fill={d.color}/>)}
+              </Pie>
+              <Tooltip />
+            </PieChart>
+          </ResponsiveContainer>
+        </div>
+        <div style={S.card}>
+          <div style={S.secTitle}>Top Promotores por N° Proyectos</div>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart data={topPromotores} layout="vertical" margin={{left:8,right:16}}>
+              <XAxis type="number" tick={{fontSize:10}} />
+              <YAxis type="category" dataKey="name" tick={{fontSize:9}} width={130}/>
+              <Tooltip />
+              <Bar dataKey="proyectos" fill={c.primary} radius={[0,4,4,0]}/>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── LISTA PROMOTORES ─────────────────────────────────────────────────────────
+function ListaPromotores({promotores,onSelect,onAdd}) {
+  const [busq,setBusq] = useState("");
+  const filtered = promotores.filter(p =>
+    p.nombre.toLowerCase().includes(busq.toLowerCase()) ||
+    p.ruc.includes(busq)
+  );
+  return (
+    <div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+        <div>
+          <div style={S.h1}>Promotores</div>
+          <div style={S.sub}>{filtered.length} de {promotores.length} promotores</div>
+        </div>
+        <button style={S.btn()} onClick={onAdd}>+ Nuevo Promotor</button>
+      </div>
+      <div style={{position:"relative",marginBottom:20}}>
+        <input value={busq} onChange={e=>setBusq(e.target.value)} placeholder="Buscar por nombre o RUC..." style={{...S.input,paddingLeft:36}}/>
+        <span style={{position:"absolute",left:12,top:"50%",transform:"translateY(-50%)",color:c.muted,fontSize:14}}>🔍</span>
+        {busq && <button onClick={()=>setBusq("")} style={{position:"absolute",right:10,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",color:c.muted,fontSize:12}}>✕</button>}
+      </div>
+      {filtered.map(prom => {
+        const estados = prom.proyectos.map(p=>{ const s=lastSup(p); return s?.estado?.trim().toUpperCase()||""; });
+        const cnt = {P:0,"P-R":0,"P-CP":0,OBS:0,NP:0};
+        estados.forEach(e=>{ if(e in cnt) cnt[e]++; });
+        const hasAlert = cnt.OBS>0||cnt.NP>0;
+        return (
+          <div key={prom.id} onClick={()=>onSelect(prom)}
+            style={{...S.card,marginBottom:10,cursor:"pointer",transition:"all 0.15s",borderColor:hasAlert?"rgba(192,57,43,0.25)":c.border}}
+            onMouseEnter={e=>e.currentTarget.style.borderColor=c.primary}
+            onMouseLeave={e=>e.currentTarget.style.borderColor=hasAlert?"rgba(192,57,43,0.25)":c.border}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:12}}>
+              <div>
+                <div style={{fontSize:14,fontWeight:700,marginBottom:2}}>{prom.nombre}</div>
+                <div style={{fontSize:11,color:c.muted}}>RUC: {prom.ruc} · {prom.proyectos.length} proyecto{prom.proyectos.length!==1?"s":""}</div>
+              </div>
+              {hasAlert && <span style={{fontSize:11,color:c.red,fontWeight:700}}>⚠ Alerta</span>}
+            </div>
+            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+              {cnt.P>0      && <Badge label={`P: ${cnt.P}`}       color={c.green}/>}
+              {cnt["P-CP"]>0&& <Badge label={`P-CP: ${cnt["P-CP"]}`} color={c.amber}/>}
+              {cnt["P-R"]>0 && <Badge label={`P-R: ${cnt["P-R"]}`}  color={c.blue}/>}
+              {cnt.OBS>0    && <Badge label={`OBS: ${cnt.OBS}`}   color={c.orange}/>}
+              {cnt.NP>0     && <Badge label={`NP: ${cnt.NP}`}     color={c.red}/>}
+            </div>
+            <div style={{marginTop:12}}>
+              <div style={{fontSize:10,color:c.muted,marginBottom:6}}>Estado por proyecto (última supervisión)</div>
+              <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                {prom.proyectos.map((p,i) => {
+                  const s=lastSup(p);
+                  const e=(s?.estado||"").trim().toUpperCase();
+                  return (
+                    <div key={i} style={{fontSize:10,background:estadoColor(e)+"18",color:estadoColor(e),border:`1px solid ${estadoColor(e)}44`,borderRadius:5,padding:"3px 8px",fontWeight:700}}>
+                      {p.nombre.split(" ").slice(0,4).join(" ")} · Sup {s?.nro||"—"} · {e||"?"}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── DETALLE PROMOTOR ─────────────────────────────────────────────────────────
+function DetallePromotor({promotor,onBack,onSelectProject}) {
+  const estados = promotor.proyectos.map(p=>{ const s=lastSup(p); return s?.estado?.trim().toUpperCase()||""; });
+  const cnt = {P:0,"P-R":0,"P-CP":0,OBS:0,NP:0};
+  estados.forEach(e=>{ if(e in cnt) cnt[e]++; });
+  return (
+    <div>
+      <div style={{display:"flex",gap:12,alignItems:"center",marginBottom:20}}>
+        <button onClick={onBack} style={S.btn("ghost")}>← Volver</button>
+      </div>
+      <div style={{...S.card,marginBottom:20}}>
+        <div style={{fontSize:20,fontWeight:800,marginBottom:4}}>{promotor.nombre}</div>
+        <div style={{fontSize:12,color:c.muted,marginBottom:16}}>RUC: {promotor.ruc}</div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:20}}>
+          {cnt.P>0       && <Badge label={`Procede: ${cnt.P}`}         color={c.green}/>}
+          {cnt["P-CP"]>0 && <Badge label={`P-CP: ${cnt["P-CP"]}`}      color={c.amber}/>}
+          {cnt["P-R"]>0  && <Badge label={`P-R: ${cnt["P-R"]}`}        color={c.blue}/>}
+          {cnt.OBS>0     && <Badge label={`Observado: ${cnt.OBS}`}      color={c.orange}/>}
+          {cnt.NP>0      && <Badge label={`No Procede: ${cnt.NP}`}      color={c.red}/>}
+        </div>
+      </div>
+      <div style={S.secTitle}>{promotor.proyectos.length} Proyectos</div>
+      {promotor.proyectos.map((proy,i) => {
+        const s    = lastSup(proy);
+        const eCol = estadoColor(s?.estado);
+        return (
+          <div key={i} onClick={()=>onSelectProject(proy,promotor)}
+            style={{...S.card,marginBottom:10,cursor:"pointer",transition:"all 0.15s",borderLeft:`4px solid ${eCol}`}}
+            onMouseEnter={e=>e.currentTarget.style.background="#f5faf7"}
+            onMouseLeave={e=>e.currentTarget.style.background=c.panel}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:10}}>
+              <div>
+                <div style={{fontSize:14,fontWeight:700,marginBottom:2}}>{proy.nombre}</div>
+                <div style={{fontSize:11,color:c.muted}}>{proy.modalidad} · {proy.region}{proy.provincia?` / ${proy.provincia}`:""}</div>
+                <div style={{fontSize:11,color:c.muted,marginTop:2}}>Supervisora: {proy.empresaSupervisora||"—"} · Asesor: {proy.asesor||"—"}</div>
+              </div>
+              {s && <EstadoBadge estado={s.estado} />}
+            </div>
+            <div style={{display:"flex",gap:8,alignItems:"center"}}>
+              <div style={{flex:1}}>
+                <div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:c.muted,marginBottom:4}}>
+                  <span>Avance (última sup)</span>
+                  <strong style={{color:c.primary}}>{s?.avance!=null ? `${s.avance}%` : "—"}</strong>
+                </div>
+                <ProgressBar pct={s?.avance||0} color={eCol} />
+              </div>
+              <div style={{fontSize:10,color:c.muted,whiteSpace:"nowrap"}}>{proy.supervisiones.length} sup{proy.supervisiones.length!==1?"s":""}</div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── DETALLE PROYECTO ─────────────────────────────────────────────────────────
+function DetalleProyecto({proyecto,promotor,onBack,onUpdate,currentUser}) {
+  const [tab,setTab]           = useState("historial");
+  const [showAdd,setShowAdd]   = useState(false);
+  const [selSup,setSelSup]     = useState(null);
+  const [newSup,setNewSup]     = useState({nro:"",avance:"",estado:"P",fechaSolicitud:now(),fechaVisita:"",fechaRecepcion:"",fechaOpinion:"",comentarios:"",observaciones:"",imagenes:[]});
+
+  const addSup = () => {
+    if(!newSup.nro) return;
+    const sups = [...(proyecto.supervisiones||[]), {...newSup, creadoPor:currentUser, id:uid()}];
+    onUpdate({...proyecto, supervisiones:sups}, `${currentUser} registró supervisión N°${newSup.nro} en "${proyecto.nombre}"`);
+    setShowAdd(false);
+    setNewSup({nro:"",avance:"",estado:"P",fechaSolicitud:now(),fechaVisita:"",fechaRecepcion:"",fechaOpinion:"",comentarios:"",observaciones:"",imagenes:[]});
+  };
+
+  const chartData = proyecto.supervisiones.filter(s=>s.avance!=null).map(s=>({name:`Sup ${s.nro}`,avance:s.avance}));
+  const tabs = ["historial","ficha"];
+  const tabLabel = {historial:"📋 Supervisiones", ficha:"ℹ Ficha"};
+
+  return (
+    <div>
+      <div style={{display:"flex",gap:12,alignItems:"center",marginBottom:4}}>
+        <button onClick={onBack} style={S.btn("ghost")}>← Volver</button>
+        <span style={{fontSize:12,color:c.muted}}>/ {promotor.nombre}</span>
+      </div>
+      <div style={{...S.card,marginBottom:20,marginTop:16}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+          <div>
+            <div style={{fontSize:20,fontWeight:800,marginBottom:4}}>{proyecto.nombre}</div>
+            <div style={{fontSize:12,color:c.muted}}>{proyecto.modalidad} · {proyecto.region}{proyecto.provincia ? ` / ${proyecto.provincia}`:""}{proyecto.distrito?` / ${proyecto.distrito}`:""}</div>
+            <div style={{fontSize:12,color:c.muted,marginTop:2}}>Supervisora: {proyecto.empresaSupervisora||"—"} · Asesor: {proyecto.asesor||"—"}</div>
+          </div>
+          {lastSup(proyecto) && <EstadoBadge estado={lastSup(proyecto).estado} />}
+        </div>
+      </div>
+
+      <div style={{display:"flex",gap:8,marginBottom:20}}>
+        {tabs.map(t=><button key={t} style={S.tab(tab===t)} onClick={()=>setTab(t)}>{tabLabel[t]}</button>)}
+      </div>
+
+      {tab==="ficha" && (
+        <div style={S.card}>
+          <div style={S.secTitle}>Información General</div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14}}>
+            {[["Promotor",promotor.nombre],["RUC",promotor.ruc],["Modalidad",proyecto.modalidad],["Región",proyecto.region],
+              ["Provincia",proyecto.provincia],["Distrito",proyecto.distrito],["Empresa Supervisora",proyecto.empresaSupervisora],
+              ["Asesor Comercial",proyecto.asesor],["Responsable JTPI",proyecto.responsable||"—"]].map(([l,v])=>(
+              <div key={l} style={{background:"#f5faf7",borderRadius:8,padding:"12px 14px"}}>
+                <div style={{fontSize:10,color:c.muted,fontWeight:700,textTransform:"uppercase",marginBottom:4}}>{l}</div>
+                <div style={{fontSize:13,fontWeight:600}}>{v||"—"}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {tab==="historial" && (
+        <div>
+          {chartData.length>1 && (
+            <div style={{...S.card,marginBottom:16}}>
+              <div style={S.secTitle}>Evolución de Avance (%)</div>
+              <ResponsiveContainer width="100%" height={160}>
+                <AreaChart data={chartData}>
+                  <XAxis dataKey="name" tick={{fontSize:10}}/>
+                  <YAxis domain={[0,100]} tick={{fontSize:10}} tickFormatter={v=>`${v}%`}/>
+                  <Tooltip formatter={v=>`${v}%`}/>
+                  <Area type="monotone" dataKey="avance" stroke={c.primary} fill={c.primaryDim} strokeWidth={2}/>
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+
+          <div style={{display:"flex",justifyContent:"flex-end",marginBottom:14}}>
+            <button style={S.btn()} onClick={()=>setShowAdd(true)}>+ Nueva Supervisión</button>
+          </div>
+
+          {proyecto.supervisiones.length===0 && (
+            <div style={{...S.card,textAlign:"center",padding:40,color:c.muted}}>No hay supervisiones registradas.</div>
+          )}
+
+          {proyecto.supervisiones.map((sup,i)=>(
+            <div key={i} onClick={()=>setSelSup(sup)}
+              style={{...S.card,marginBottom:10,cursor:"pointer",borderLeft:`4px solid ${estadoColor(sup.estado)}`,transition:"border 0.15s"}}
+              onMouseEnter={e=>e.currentTarget.style.background="#f5faf7"}
+              onMouseLeave={e=>e.currentTarget.style.background=c.panel}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:10}}>
+                <div>
+                  <div style={{fontSize:14,fontWeight:700,marginBottom:2}}>Supervisión N° {sup.nro}</div>
+                  <div style={{fontSize:11,color:c.muted}}>Visita: {fmtDate(sup.fechaVisita)} · Recepción: {fmtDate(sup.fechaRecepcion)}</div>
+                </div>
+                <div style={{display:"flex",gap:8,alignItems:"center"}}>
+                  {sup.imagenes?.length>0 && <span style={{fontSize:10,color:c.muted}}>📎 {sup.imagenes.length}</span>}
+                  <EstadoBadge estado={sup.estado}/>
+                </div>
+              </div>
+              <div style={{display:"flex",gap:16,alignItems:"center"}}>
+                <div style={{flex:1}}>
+                  <div style={{display:"flex",justifyContent:"space-between",fontSize:10,color:c.muted,marginBottom:4}}>
+                    <span>Avance físico</span>
+                    <strong style={{color:estadoColor(sup.estado)}}>{sup.avance!=null?`${sup.avance}%`:"—"}</strong>
+                  </div>
+                  <ProgressBar pct={sup.avance||0} color={estadoColor(sup.estado)}/>
+                </div>
+              </div>
+              {sup.comentarios && <div style={{fontSize:11,color:c.muted,marginTop:8,fontStyle:"italic"}}>"{sup.comentarios}"</div>}
+              <div style={{fontSize:10,color:c.mutedLight,marginTop:6,textAlign:"right"}}>Clic para ver detalle →</div>
+            </div>
+          ))}
+
+          {/* Modal detalle supervisión */}
+          {selSup && (
+            <Modal title={`Supervisión N° ${selSup.nro}`} onClose={()=>setSelSup(null)} wide>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:16}}>
+                {[["Fecha Solicitud",fmtDate(selSup.fechaSolicitud)],["Fecha Visita",fmtDate(selSup.fechaVisita)],
+                  ["Fecha Recepción",fmtDate(selSup.fechaRecepcion)],["Fecha Opinión Comercial",fmtDate(selSup.fechaOpinion)],
+                  ["Días Transcurridos",selSup.diasTranscurridos||"—"],["Plazo Ejecución",selSup.plazoEjecucion||"—"],
+                  ["Empresa Supervisora",selSup.empresaSupervisora||"—"],["Asesor",selSup.asesor||"—"]].map(([l,v])=>(
+                  <div key={l} style={{background:"#f5faf7",borderRadius:8,padding:"10px 12px"}}>
+                    <div style={{fontSize:9,color:c.muted,fontWeight:700,textTransform:"uppercase",marginBottom:3}}>{l}</div>
+                    <div style={{fontSize:13,fontWeight:600}}>{v}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{display:"flex",gap:10,alignItems:"center",marginBottom:16,padding:"12px 14px",background:"#f5faf7",borderRadius:8}}>
+                <div style={{flex:1}}>
+                  <div style={{fontSize:10,color:c.muted,fontWeight:700,marginBottom:4}}>AVANCE FÍSICO</div>
+                  <ProgressBar pct={selSup.avance||0} color={estadoColor(selSup.estado)}/>
+                </div>
+                <div style={{fontSize:22,fontWeight:800,color:estadoColor(selSup.estado),minWidth:60,textAlign:"right"}}>{selSup.avance!=null?`${selSup.avance}%`:"—"}</div>
+                <EstadoBadge estado={selSup.estado}/>
+              </div>
+              {selSup.comentarios && (
+                <div style={{marginBottom:12}}>
+                  <div style={{fontSize:10,color:c.muted,fontWeight:700,textTransform:"uppercase",marginBottom:5}}>Comentarios</div>
+                  <p style={{fontSize:13,color:c.muted,margin:0,lineHeight:1.7,background:"#f5faf7",borderRadius:8,padding:"12px 14px"}}>{selSup.comentarios}</p>
+                </div>
+              )}
+              {selSup.observaciones && (
+                <div style={{marginBottom:12}}>
+                  <div style={{fontSize:10,color:c.muted,fontWeight:700,textTransform:"uppercase",marginBottom:5}}>Observaciones adicionales</div>
+                  <p style={{fontSize:13,color:c.muted,margin:0,lineHeight:1.7,background:"#f5faf7",borderRadius:8,padding:"12px 14px"}}>{selSup.observaciones}</p>
+                </div>
+              )}
+              {selSup.imagenes?.length>0 && (
+                <div>
+                  <div style={{fontSize:10,color:c.muted,fontWeight:700,textTransform:"uppercase",marginBottom:10}}>Imágenes ({selSup.imagenes.length})</div>
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(140px,1fr))",gap:8}}>
+                    {selSup.imagenes.map((img,j)=>(
+                      <img key={j} src={img} alt="" onClick={()=>window.open(img,"_blank")} style={{width:"100%",height:100,objectFit:"cover",borderRadius:6,border:`1px solid ${c.border}`,cursor:"pointer"}}/>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </Modal>
+          )}
+
+          {/* Modal nueva supervisión */}
+          {showAdd && (
+            <Modal title="Nueva Supervisión" onClose={()=>setShowAdd(false)}>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+                <Field label="N° de Supervisión"><Input value={newSup.nro} onChange={e=>setNewSup({...newSup,nro:e.target.value})} placeholder="1, 2, CIERRE..."/></Field>
+                <Field label="% Avance"><Input type="number" value={newSup.avance} onChange={e=>setNewSup({...newSup,avance:e.target.value})} placeholder="0-100"/></Field>
+              </div>
+              <Field label="Estado">
+                <Select value={newSup.estado} onChange={e=>setNewSup({...newSup,estado:e.target.value})}>
+                  <option value="P">Procede</option>
+                  <option value="P-CP">Procede con Condición Previa</option>
+                  <option value="P-R">Procede con Replanteo</option>
+                  <option value="OBS">Observado</option>
+                  <option value="NP">No Procede</option>
+                </Select>
+              </Field>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+                <Field label="Fecha Solicitud"><Input type="date" value={newSup.fechaSolicitud} onChange={e=>setNewSup({...newSup,fechaSolicitud:e.target.value})}/></Field>
+                <Field label="Fecha Visita"><Input type="date" value={newSup.fechaVisita} onChange={e=>setNewSup({...newSup,fechaVisita:e.target.value})}/></Field>
+                <Field label="Fecha Recepción"><Input type="date" value={newSup.fechaRecepcion} onChange={e=>setNewSup({...newSup,fechaRecepcion:e.target.value})}/></Field>
+                <Field label="Fecha Opinión Comercial"><Input type="date" value={newSup.fechaOpinion} onChange={e=>setNewSup({...newSup,fechaOpinion:e.target.value})}/></Field>
+              </div>
+              <Field label="Comentarios"><Textarea value={newSup.comentarios} onChange={e=>setNewSup({...newSup,comentarios:e.target.value})} placeholder="Observaciones del informe..."/></Field>
+              <Field label="Observaciones adicionales"><Textarea value={newSup.observaciones} onChange={e=>setNewSup({...newSup,observaciones:e.target.value})} placeholder="Notas internas..."/></Field>
+              <Field label="Imágenes (pega con Ctrl+V o haz clic)">
+                <div tabIndex={0}
+                  onPaste={e=>{Array.from(e.clipboardData.items).forEach(item=>{if(item.type.startsWith("image/")){const r=new FileReader();r.onload=ev=>setNewSup(p=>({...p,imagenes:[...(p.imagenes||[]),ev.target.result]}));r.readAsDataURL(item.getAsFile());}});}}
+                  onClick={()=>{const inp=document.createElement("input");inp.type="file";inp.accept="image/*";inp.multiple=true;inp.onchange=e=>{Array.from(e.target.files).forEach(f=>{const r=new FileReader();r.onload=ev=>setNewSup(p=>({...p,imagenes:[...(p.imagenes||[]),ev.target.result]}));r.readAsDataURL(f);});};inp.click();}}
+                  style={{background:"#f5faf7",border:`1px dashed ${c.border}`,borderRadius:8,padding:14,textAlign:"center",cursor:"pointer",color:c.muted,fontSize:12,minHeight:50,display:"flex",alignItems:"center",justifyContent:"center",outline:"none"}}>
+                  📋 Pega imagen (Ctrl+V) o clic para adjuntar
+                </div>
+                {(newSup.imagenes||[]).length>0 && (
+                  <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:8}}>
+                    {newSup.imagenes.map((img,j)=>(
+                      <div key={j} style={{position:"relative"}}>
+                        <img src={img} alt="" style={{width:70,height:70,objectFit:"cover",borderRadius:6,border:`1px solid ${c.border}`}}/>
+                        <button onClick={()=>setNewSup(p=>({...p,imagenes:p.imagenes.filter((_,k)=>k!==j)}))}
+                          style={{position:"absolute",top:-5,right:-5,background:c.red,border:"none",borderRadius:"50%",width:16,height:16,color:"#fff",fontSize:9,cursor:"pointer"}}>✕</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Field>
+              <div style={{display:"flex",gap:10,justifyContent:"flex-end",marginTop:4}}>
+                <button style={S.btn("ghost")} onClick={()=>setShowAdd(false)}>Cancelar</button>
+                <button style={S.btn()} onClick={addSup}>Guardar Supervisión</button>
+              </div>
+            </Modal>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── ALERTAS ─────────────────────────────────────────────────────────────────
+function Alertas({promotores,onSelectProject}) {
+  const alertas = [];
+  promotores.forEach(prom => {
+    prom.proyectos.forEach(proy => {
+      const s = lastSup(proy);
+      if(!s) return;
+      const e = (s.estado||"").trim().toUpperCase();
+      if(e==="OBS"||e==="NP") alertas.push({promotor:prom,proyecto:proy,sup:s,estado:e});
+    });
+  });
+  return (
+    <div>
+      <div style={S.h1}>Alertas</div>
+      <div style={S.sub}>{alertas.length} proyecto{alertas.length!==1?"s":""} con estado de alerta (OBS / NP)</div>
+      {alertas.length===0 && <div style={{...S.card,textAlign:"center",padding:60,color:c.muted}}>✓ No hay alertas activas.</div>}
+      {alertas.map((a,i)=>(
+        <div key={i} onClick={()=>onSelectProject(a.proyecto,a.promotor)}
+          style={{...S.card,marginBottom:10,cursor:"pointer",borderLeft:`4px solid ${estadoColor(a.estado)}`}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:6}}>
+            <div>
+              <div style={{fontSize:14,fontWeight:700}}>{a.proyecto.nombre}</div>
+              <div style={{fontSize:11,color:c.muted}}>{a.promotor.nombre} · {a.proyecto.region}</div>
+            </div>
+            <EstadoBadge estado={a.estado}/>
+          </div>
+          <div style={{fontSize:11,color:c.muted}}>Supervisión N° {a.sup.nro} · Visita: {fmtDate(a.sup.fechaVisita)}</div>
+          {a.sup.comentarios && <div style={{fontSize:11,color:c.muted,marginTop:6,fontStyle:"italic"}}>"{a.sup.comentarios}"</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─── ACTIVIDAD ────────────────────────────────────────────────────────────────
+function Actividad({activity}) {
+  return (
+    <div>
+      <div style={S.h1}>Actividad Reciente</div>
+      <div style={S.sub}>Cambios realizados por el equipo</div>
+      {activity.length===0 && <div style={{...S.card,textAlign:"center",padding:60,color:c.muted}}>No hay actividad registrada aún.</div>}
+      {[...activity].reverse().map((a,i)=>(
+        <div key={i} style={{...S.card,marginBottom:10,display:"flex",gap:14,alignItems:"flex-start"}}>
+          <div style={{width:34,height:34,borderRadius:"50%",background:c.primaryDim,border:`1px solid rgba(45,106,79,0.3)`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700,color:c.primary,flexShrink:0}}>
+            {(a.user||"?")[0]}
+          </div>
+          <div style={{flex:1}}>
+            <div style={{fontSize:13,marginBottom:3}}>{a.msg}</div>
+            <div style={{fontSize:10,color:c.muted}}>{new Date(a.ts).toLocaleString("es-PE")}</div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─── CONFIGURACIÓN ────────────────────────────────────────────────────────────
+function Configuracion({sheetUrl,onSaveUrl,syncStatus,onSync,creds,onSaveCreds,currentUser}) {
+  const [inputUrl,setInputUrl]     = useState(sheetUrl||"");
+  const [editCreds,setEditCreds]   = useState({...DEFAULT_CREDS,...(creds||{})});
+  const [credsSaved,setCredsSaved] = useState(false);
+  const [showPass,setShowPass]     = useState({});
+  const isAdmin = currentUser===ADMIN_USER;
+
+  const handleSaveCreds = () => {
+    onSaveCreds(editCreds);
+    setCredsSaved(true);
+    setTimeout(()=>setCredsSaved(false),2500);
+  };
+
+  return (
+    <div>
+      <div style={S.h1}>Configuración</div>
+      <div style={S.sub}>Gestión de usuarios y conexión con Google Sheets</div>
+
+      {/* Gestión de contraseñas — solo admin */}
+      <div style={{...S.card,maxWidth:680,marginBottom:20}}>
+        <div style={S.secTitle}>Gestión de contraseñas</div>
+        {!isAdmin ? (
+          <div style={{fontSize:13,color:c.muted,padding:"12px 0"}}>
+            Solo <strong>{ADMIN_USER}</strong> puede modificar las contraseñas.
+          </div>
+        ) : (
+          <>
+            <p style={{fontSize:12,color:c.muted,marginBottom:20,lineHeight:1.6}}>
+              Como administrador puedes cambiar la contraseña de cualquier usuario. Los cambios se sincronizan para todos inmediatamente.
+            </p>
+            {USERS.map(u=>(
+              <div key={u} style={{display:"grid",gridTemplateColumns:"1fr 1fr auto",gap:10,alignItems:"center",marginBottom:12}}>
+                <div style={{fontSize:13,fontWeight:600,color:u===currentUser?c.primary:c.text}}>
+                  {u} {u===currentUser && <span style={{fontSize:10,color:c.primary}}>· tú</span>}
+                </div>
+                <div style={{position:"relative"}}>
+                  <input
+                    type={showPass[u]?"text":"password"}
+                    value={editCreds[u]||""}
+                    onChange={e=>setEditCreds({...editCreds,[u]:e.target.value})}
+                    style={{...S.input,paddingRight:36,fontSize:13}}
+                  />
+                  <button onClick={()=>setShowPass(p=>({...p,[u]:!p[u]}))}
+                    style={{position:"absolute",right:10,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",color:c.muted,fontSize:12}}>
+                    {showPass[u]?"🙈":"👁"}
+                  </button>
+                </div>
+                <button onClick={()=>setEditCreds({...editCreds,[u]:DEFAULT_CREDS[u]})}
+                  style={{...S.btn("ghost"),padding:"6px 10px",fontSize:11,whiteSpace:"nowrap"}}>Reset</button>
+              </div>
+            ))}
+            <div style={{display:"flex",gap:10,marginTop:8,alignItems:"center"}}>
+              <button style={S.btn()} onClick={handleSaveCreds}>Guardar contraseñas</button>
+              {credsSaved && <span style={{fontSize:12,color:c.green,fontWeight:600}}>✓ Guardado correctamente</span>}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Google Sheets */}
+      <div style={{...S.card,maxWidth:680}}>
+        <div style={S.secTitle}>Conexión Google Sheets</div>
+        <Field label="URL del Apps Script (Web App)">
+          <Input value={inputUrl} onChange={e=>setInputUrl(e.target.value)} placeholder="https://script.google.com/macros/s/XXXXXXX/exec"/>
+        </Field>
+        <div style={{display:"flex",gap:10,marginTop:4}}>
+          <button style={S.btn()} onClick={()=>onSaveUrl(inputUrl)}>Guardar URL</button>
+          {sheetUrl && <button style={S.btn("ghost")} onClick={onSync}>↻ Sincronizar ahora</button>}
+        </div>
+        {syncStatus && (
+          <div style={{marginTop:14,padding:"10px 14px",borderRadius:8,fontSize:12,
+            background:syncStatus.ok?"rgba(45,106,79,0.1)":"rgba(192,57,43,0.1)",
+            border:`1px solid ${syncStatus.ok?"rgba(45,106,79,0.3)":"rgba(192,57,43,0.3)"}`,
+            color:syncStatus.ok?c.green:c.red}}>
+            {syncStatus.ok?`✓ ${syncStatus.msg}`:`✕ ${syncStatus.msg}`}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── APP ROOT ─────────────────────────────────────────────────────────────────
+function App() {
+  const [currentUser,setCurrentUser] = useState(null);
+  const [view,setView]               = useState("dashboard");
+  const [promotores,setPromotores]   = useState([]);
+  const [activity,setActivity]       = useState([]);
+  const [selPromotor,setSelPromotor] = useState(null);
+  const [selProyecto,setSelProyecto] = useState(null);
+  const [loading,setLoading]         = useState(true);
+  const [lastSync,setLastSync]       = useState(null);
+  const [saving,setSaving]           = useState(false);
+  const [sheetUrl,setSheetUrl]       = useState("");
+  const [syncStatus,setSyncStatus]   = useState(null);
+  const [creds,setCreds]             = useState(DEFAULT_CREDS);
+
+  const loadData = useCallback(async () => {
+    try {
+      const snap = await fbGet(fbRef(db, STORAGE_KEY));
+      setPromotores(snap.exists() ? JSON.parse(snap.val()) : INITIAL_PROMOTORES);
+    } catch { setPromotores(INITIAL_PROMOTORES); }
+    try {
+      const snap = await fbGet(fbRef(db, ACTIVITY_KEY));
+      setActivity(snap.exists() ? JSON.parse(snap.val()) : []);
+    } catch { setActivity([]); }
+    try {
+      const snap = await fbGet(fbRef(db, SHEET_URL_KEY));
+      if(snap.exists()) setSheetUrl(snap.val());
+    } catch {}
+    try {
+      const snap = await fbGet(fbRef(db, CREDS_KEY));
+      if(snap.exists()) setCreds({...DEFAULT_CREDS,...JSON.parse(snap.val())});
+    } catch {}
+    setLastSync(new Date()); setLoading(false);
+  }, []);
+
+  const savePromotores = useCallback(async (newPromotores,msg) => {
+    setSaving(true);
+    try {
+      await fbSet(fbRef(db, STORAGE_KEY), JSON.stringify(newPromotores));
+      setPromotores(newPromotores);
+      if(msg) {
+        const a=[...activity,{msg,user:currentUser,ts:new Date().toISOString()}].slice(-50);
+        await fbSet(fbRef(db, ACTIVITY_KEY), JSON.stringify(a));
+        setActivity(a);
+      }
+    } catch(e){console.error(e);}
+    setSaving(false); setLastSync(new Date());
+  },[activity,currentUser]);
+
+  const handleUpdateProyecto = (updProyecto, msg) => {
+    const newPromotores = promotores.map(p=>{
+      if(p.id !== selPromotor.id) return p;
+      return {...p, proyectos: p.proyectos.map(pr=>pr.nombre===updProyecto.nombre ? updProyecto : pr)};
+    });
+    savePromotores(newPromotores, msg);
+    setSelProyecto(updProyecto);
+    setSelPromotor({...selPromotor, proyectos: selPromotor.proyectos.map(pr=>pr.nombre===updProyecto.nombre ? updProyecto : pr)});
+  };
+
+  const handleSaveCreds = async (newCreds) => {
+    setCreds(newCreds);
+    try { await fbSet(fbRef(db, CREDS_KEY), JSON.stringify(newCreds)); }
+    catch(e) { console.error(e); }
+  };
+
+  const handleSaveSheetUrl = async (url) => {
+    setSheetUrl(url);
+    await fbSet(fbRef(db, SHEET_URL_KEY), url);
+    if(url) syncFromSheet(url,promotores);
+  };
+  const syncFromSheet = async (url,curPromotores) => {
+    if(!url) return; setSyncStatus(null);
+    try {
+      const res=await fetch(url); if(!res.ok) throw new Error(`HTTP ${res.status}`);
+      const d=await res.json(); if(d.error) throw new Error(d.error);
+      setSyncStatus({ok:true,msg:"Sincronizado correctamente."});
+    } catch(e) { setSyncStatus({ok:false,msg:e.message}); }
+  };
+
+  useEffect(()=>{loadData();},[loadData]);
+  useEffect(()=>{
+    if(!currentUser) return;
+    const i=setInterval(loadData,20000); return()=>clearInterval(i);
+  },[currentUser,loadData]);
+
+  const alertCount = promotores.reduce((acc,p)=>acc+p.proyectos.filter(pr=>{const s=lastSup(pr);const e=(s?.estado||"").trim().toUpperCase();return e==="OBS"||e==="NP";}).length,0);
+
+  const nav = [
+    {key:"dashboard",   label:"Dashboard",   icon:"⬛"},
+    {key:"promotores",  label:"Promotores",  icon:"🏢"},
+    {key:"alertas",     label:"Alertas",     icon:"⚠", badge:alertCount},
+    {key:"actividad",   label:"Actividad",   icon:"🕐"},
+    {key:"configuracion",label:"Configuración",icon:"⚙"},
+  ];
+
+  if(!currentUser) return <UserSelect onSelect={setCurrentUser} creds={creds}/>;
+  if(loading) return (
+    <div style={{...S.app,alignItems:"center",justifyContent:"center",flexDirection:"column",gap:12}}>
+      <div style={{width:36,height:36,border:`3px solid rgba(45,106,79,0.3)`,borderTop:`3px solid ${c.primary}`,borderRadius:"50%",animation:"spin 0.8s linear infinite"}}/>
+      <div style={{fontSize:13,color:c.muted}}>Cargando datos...</div>
+      <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
+    </div>
+  );
+
+  const handleSelectProject = (proy,prom) => {
+    setSelPromotor(prom); setSelProyecto(proy); setView("detalle-proyecto");
+  };
+
+  return (
+    <div style={S.app}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;800&display=swap');
+        *{box-sizing:border-box;}
+        input[type=date]::-webkit-calendar-picker-indicator{filter:none;}
+        select option{background:#fff;}
+        ::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:transparent}
+        ::-webkit-scrollbar-thumb{background:rgba(45,106,79,0.3);border-radius:3px}
+        textarea{font-family:inherit;}
+      `}</style>
+      <div style={S.sidebar}>
+        <div style={S.logo}>
+          <div style={S.logoMark}>FondoTrack</div>
+          <div style={S.logoSub}>AVN · Supervisiones</div>
+        </div>
+        {nav.map(n=>(
+          <div key={n.key} style={S.nav(view===n.key || (n.key==="promotores"&&(view==="detalle-promotor"||view==="detalle-proyecto")))}
+            onClick={()=>setView(n.key)}>
+            <span>{n.icon}</span>
+            <span style={{flex:1}}>{n.label}</span>
+            {n.badge>0 && <span style={{background:c.red,color:"#fff",borderRadius:10,padding:"1px 7px",fontSize:10,fontWeight:800}}>{n.badge}</span>}
+          </div>
+        ))}
+        <div style={{flex:1}}/>
+        <div style={{padding:"0 20px",borderTop:"1px solid rgba(255,255,255,0.1)",paddingTop:14}}>
+          <div style={{fontSize:10,color:"rgba(255,255,255,0.4)",marginBottom:2}}>Usuario activo</div>
+          <div style={{fontSize:12,fontWeight:700,color:"#a8e6c1"}}>{currentUser}</div>
+          <button onClick={()=>setCurrentUser(null)} style={{marginTop:8,background:"none",border:"none",color:"rgba(255,255,255,0.3)",fontSize:10,cursor:"pointer",padding:0}}>Cambiar usuario</button>
+        </div>
+      </div>
+      <div style={S.main}>
+        {view==="dashboard"   && <Dashboard promotores={promotores}/>}
+        {view==="promotores"  && <ListaPromotores promotores={promotores} onSelect={p=>{setSelPromotor(p);setView("detalle-promotor");}} onAdd={()=>{}}/>}
+        {view==="detalle-promotor" && selPromotor && <DetallePromotor promotor={selPromotor} onBack={()=>setView("promotores")} onSelectProject={handleSelectProject}/>}
+        {view==="detalle-proyecto" && selProyecto && selPromotor &&
+          <DetalleProyecto proyecto={selProyecto} promotor={selPromotor}
+            onBack={()=>{setView("detalle-promotor");}}
+            onUpdate={handleUpdateProyecto} currentUser={currentUser}/>}
+        {view==="alertas"     && <Alertas promotores={promotores} onSelectProject={handleSelectProject}/>}
+        {view==="actividad"   && <Actividad activity={activity}/>}
+        {view==="configuracion" && <Configuracion sheetUrl={sheetUrl} onSaveUrl={handleSaveSheetUrl} syncStatus={syncStatus} onSync={()=>syncFromSheet(sheetUrl,promotores)} creds={creds} onSaveCreds={handleSaveCreds} currentUser={currentUser}/>}
+      </div>
+      <div style={S.syncBar}>
+        {saving ? <div style={{...S.pulse,background:c.orange,boxShadow:`0 0 6px ${c.orange}`}}/> : <div style={S.pulse}/>}
+        <span>{saving?"Guardando...":lastSync?`Sync · ${lastSync.toLocaleTimeString("es-PE")}`:""}</span>
+        <button onClick={loadData} style={{background:"none",border:"none",color:c.muted,cursor:"pointer",fontSize:11}}>↻</button>
+        {sheetUrl && <button onClick={()=>syncFromSheet(sheetUrl,promotores)} style={{background:"rgba(45,106,79,0.1)",border:`1px solid rgba(45,106,79,0.3)`,color:c.primary,borderRadius:5,fontSize:10,fontWeight:700,cursor:"pointer",padding:"2px 8px"}}>Sheet ↻</button>}
+      </div>
+    </div>
+  );
+}
+
+
+    // Boot
+    function boot() {
+      initFb();
+      document.getElementById("loading-screen").style.display = "none";
+      const root = ReactDOM.createRoot(document.getElementById("root"));
+      root.render(<App />);
+    }
+
+    if (window.__fbReady) {
+      boot();
+    } else {
+      document.addEventListener("firebase-ready", boot);
+      // Timeout fallback: show error if Firebase config is placeholder
+      setTimeout(() => {
+        if (!window.__fbReady) {
+          const el = document.getElementById("fb-error");
+          el.style.display = "block";
+          el.textContent = "⚠ Firebase no conectado. Asegúrate de haber pegado tu configuración real en FIREBASE_CONFIG.";
+        }
+      }, 6000);
+    }
+  </script>
+</body>
+</html>
